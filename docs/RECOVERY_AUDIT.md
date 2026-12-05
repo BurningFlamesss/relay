@@ -20,8 +20,10 @@ Date: 2026-12-05. Starting commit: `f6470c8` on `main`. Working tree initially c
 Existing unrelated containers occupied 5432/6379. Started **only** PostgreSQL and Redis from the existing Compose definition under project `relay-audit`, with `/tmp/relay-audit-compose.yml` overriding bindings to `127.0.0.1:55432` and `127.0.0.1:56379`:
 
 ```sh
-docker compose -p relay-audit -f docker-compose.yml -f /tmp/relay-audit-compose.yml up -d --wait postgres redis
+docker compose --env-file .env.local -p relay-audit -f docker-compose.yml -f /tmp/relay-audit-compose.yml up -d --wait postgres redis
 ```
+
+Reproducing this line needs the `--env-file` flag since SEC-05 parameterized the credentials in `docker-compose.yml`; at the time it was first run the file carried them itself, so the flag was not required.
 
 Both became healthy. An ignored `.env.local` was created with those URLs and a randomly generated auth secret; no OpenRouter, mail or Crawl4AI credentials were supplied.
 

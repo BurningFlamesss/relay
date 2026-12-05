@@ -200,7 +200,7 @@ async function main(): Promise<void> {
   if (!images.includes('relay-crawl4ai:latest'))
     abort(
       1,
-      'relay-crawl4ai:latest is not built; run npm run docker:dev or docker compose build crawl4ai first',
+      'relay-crawl4ai:latest is not built; run npm run docker:dev or docker compose --env-file .env.local build crawl4ai first',
     )
   if (PROJECT === 'relay')
     abort(
