@@ -1,12 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router"
-import { getResearchSourcesFn } from "#/server/functions/research.tsx"
+import { createFileRoute } from '@tanstack/react-router'
+import { getResearchSources } from '#/server/research'
+import { ownedResearchResponse } from '#/server/research-http'
 
 export const Route = createFileRoute('/api/research/$jobId/sources')({
-    server: {
-        handlers: {
-            GET: async ({ request, params }) => {
-                return getResearchSourcesFn({ data: params, context: request })
-            }
-        }
-    }
+  server: { handlers: { GET: ({ request, params }) => ownedResearchResponse(request, params, getResearchSources) } },
 })

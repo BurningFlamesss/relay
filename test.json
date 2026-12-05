@@ -1,1 +1,5 @@
-{\" "question\: \What" are the biggest pain points for developers building AI applications? "1234567890\}  
+{
+  "question": "What are the biggest pain points for developers building AI applications?",
+  "depth": "QUICK",
+  "confirmedWork": true
+}

@@ -1,4 +1,5 @@
 import type { ResearchDepth, ResearchStatus, SourceCategory, SourceType, DocumentStatus, EvidenceType } from "#/generated/prisma/enums.ts"
+import type { Corroboration, EvidenceAttribution } from "./orchestration/provenance.ts"
 
 export type {
     ResearchDepth,
@@ -75,11 +76,16 @@ export interface CrawlPolicy {
     rateLimitMs?: number
 }
 
+/** How a source entered the plan: through its category, or after that filter found nothing. */
+export type SourceSelection = "category" | "category-fallback"
+
 export interface SourceDiscoveryResult {
     sources: ResearchSource[]
     totalCandidates: number
     filteredCount: number
     duplicateCount: number
+    /** Which plan search queries surfaced each selected source, in scoring order. */
+    queryProvenance?: Array<{ registryId: string; domain: string; bestQuery: string; queries: string[]; selection: SourceSelection }>
 }
 
 export interface ResearchDocument {
@@ -137,6 +143,17 @@ export interface ResearchFinding {
     category?: string
 }
 
+/**
+ * A persisted finding plus the attribution the pipeline derived from its evidence.
+ * The model proposes prose; these fields are always computed here, because only the
+ * evidence rows say whether a claim is one person's report or a third-party estimate.
+ */
+export interface ScopedResearchFinding extends ResearchFinding {
+    attribution: EvidenceAttribution
+    corroboration: Corroboration
+    scopeWarning?: "SINGLE_ORIGIN"
+}
+
 export interface Disagreement {
     topic: string
     positions: Array<{
@@ -152,7 +169,7 @@ export interface ResearchReport {
     id: string
     title: string
     executiveSummary: string
-    keyFindings: ResearchFinding[]
+    keyFindings: ScopedResearchFinding[]
     detailedAnalysis: AnalysisSection[]
     disagreements: Disagreement[]
     limitations: string[]
@@ -178,9 +195,14 @@ export interface SourceReference {
     category: SourceCategory
     documentCount: number
     evidenceCount: number
-    relevanceScore: number
-    authorityScore: number
-    freshnessScore: number
+    relevanceScore: number | null
+    authorityScore: number | null
+    freshnessScore: number | null
+    /** A source can be searched, collected, evidence-bearing and cited; these are not the same set. */
+    wasSearched?: boolean
+    wasCollected?: boolean
+    wasEvidenceBearing?: boolean
+    wasCited?: boolean
 }
 
 export interface ResearchJobState {

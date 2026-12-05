@@ -3,14 +3,16 @@ import type { ActionCommand, FormFillCommand, NavigationCommand, UnknownCommand,
 import { z } from "zod";
 import axios from "axios";
 import type {AxiosError} from "axios";
+import { getSessionMiddleware } from "#/middleware/auth.middleware";
+import { serverEnv } from "#/env/server.ts";
 
 const zodVoiceSchema = z.union([
-    z.custom<z.ZodTypeAny>(),
+    z.custom<z.ZodTypeAny>(value => value instanceof z.ZodType),
     z.record(z.string(), z.unknown())
 ]);
 
 const ParseIntentInput = z.object({
-    transcript: z.string(),
+    transcript: z.string().trim().min(1).max(10000),
     context: z.object({
         routes: z.array(z.object({
             path: z.string(),
@@ -58,6 +60,9 @@ interface ValidatePayloadResult {
 
 function toJsonSchema(schema: VoiceSchema): JsonSchemaObject | null {
     if (!(schema instanceof z.ZodType)) {
+        if (schema.type === "object" && schema.properties && typeof schema.properties === "object") {
+            return schema as JsonSchemaObject;
+        }
         return {
             type: "object",
             properties: Object.fromEntries(
@@ -254,7 +259,7 @@ function ensureZodSchema(schema: VoiceSchema): z.ZodTypeAny {
 
 function getMissingRequiredFields(payload: Record<string, unknown>, schema: VoiceSchema): Array<string> {
     const zodSchema = ensureZodSchema(schema);
-    const shape = zodSchema._def.shape?.();
+    const shape: Record<string, z.ZodType> | null = zodSchema instanceof z.ZodObject ? zodSchema.shape : null;
 
     if (!shape) return [];
 
@@ -359,7 +364,7 @@ function validateSingleCommand(raw: unknown, context: VoiceCommandContext): Voic
             const { data, warning } = validatePayload(rawPayload, formSchema);
 
             if (warning) {
-                console.warn("[INTENT] form_fill warning: ", warning);
+                return unknownFallback("Invalid form input");
             }
 
             return {
@@ -386,7 +391,7 @@ function validateSingleCommand(raw: unknown, context: VoiceCommandContext): Voic
             const { data, warning } = validatePayload(rawPayload, actionSchema);
 
             if (warning) {
-                console.warn("[INTENT] action warning: ", warning);
+                return unknownFallback("Invalid action input");
             }
 
             const command: ActionCommand = {
@@ -414,8 +419,10 @@ function validateSingleCommand(raw: unknown, context: VoiceCommandContext): Voic
 }
 
 export const parseIntent = createServerFn({ method: "POST" })
+    .middleware([getSessionMiddleware])
     .inputValidator(ParseIntentInput)
-    .handler(async ({ data }): Promise<ParseIntentResult> => {
+    .handler(async ({ data, context }): Promise<ParseIntentResult> => {
+        if (!context.session) throw new Error("Authentication required");
         const apiKey = process.env.OPENROUTER_API_KEY;
         if (!apiKey) {
             throw { message: "[INTENT] OPENROUTER_API_KEY is not configured" };
@@ -425,9 +432,9 @@ export const parseIntent = createServerFn({ method: "POST" })
 
         try {
             const response = await axios.post<AIResponse>(
-                "https://openrouter.ai/api/v1/chat/completions",
+                `${serverEnv.OPENROUTER_BASE_URL}/chat/completions`,
                 {
-                    model: "poolside/laguna-m.1:free",
+                    model: serverEnv.OPENROUTER_MODEL_INTENT ?? "qwen/qwen3-32b",
                     temperature: 0,
                     max_tokens: 1024,
                     messages: [

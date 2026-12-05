@@ -1,7 +1,7 @@
 import { aiQueueEvents, enqueueAITask } from "#/core/queues.ts";
 import { publishProgress } from "#/core/redis.ts";
 import { AI_CALL_TIMEOUT_MS, ITERATION_THRESHOLD   } from "#/core/types.ts";
-import type {ClusterLabelingResult, QueryArchitectureResult} from "#/core/types.ts";
+import type {ClusterLabelingResult, QueryArchitectureResult, SignalIntentLabel} from "#/core/types.ts";
 import { prisma } from "#/db.ts";
 import type { PhaseContext } from "../context";
 import { updatePhase } from "../phase-tracker";
@@ -17,7 +17,7 @@ export interface IterationGateResult {
 
 export async function runIterationGate(context: PhaseContext, clusterResult: ClusterLabelingResult, initialQueries: Array<{
     query: string;
-    intentLabel: any
+    intentLabel: SignalIntentLabel
 }>): Promise<IterationGateResult> {
     const { jobId, tier, maxIterations, isDone } = context
 

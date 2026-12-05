@@ -1,5 +1,8 @@
 import { prisma } from "#/db.ts"
-import type { ResearchSource, SourceCategory, CrawlPolicy, SourceDiscoveryResult } from "./types.ts"
+import type { ResearchSource, SourceCategory, SourceDiscoveryResult, SourceSelection, ResearchConstraints } from "./types.ts"
+import type { ResearchSource as StoredSource } from "#/generated/prisma/client.ts"
+import { domainMatches } from "#/core/crawler/public-url.ts"
+import { z } from "zod"
 import { createHash } from "node:crypto"
 
 const SOURCE_CACHE_TTL = 1000 * 60 * 60 * 24
@@ -10,7 +13,6 @@ let cacheTimestamp = 0
 const GLOBAL_SOURCES: ResearchSource[] = [
     {
         id: "src-github",
-        jobId: "seed-global",
         name: "GitHub",
         domain: "github.com",
         url: "https://github.com",
@@ -19,14 +21,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 100 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-reddit",
-        jobId: "seed-global",
         name: "Reddit",
         domain: "reddit.com",
         url: "https://reddit.com",
@@ -35,14 +35,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 100 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-stackoverflow",
-        jobId: "seed-global",
         name: "Stack Overflow",
         domain: "stackoverflow.com",
         url: "https://stackoverflow.com",
@@ -51,14 +49,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 100 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-hackernews",
-        jobId: "seed-global",
         name: "Hacker News",
         domain: "news.ycombinator.com",
         url: "https://news.ycombinator.com",
@@ -67,14 +63,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-devto",
-        jobId: "seed-global",
         name: "DEV Community",
         domain: "dev.to",
         url: "https://dev.to",
@@ -83,14 +77,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 100 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-medium",
-        jobId: "seed-global",
         name: "Medium",
         domain: "medium.com",
         url: "https://medium.com",
@@ -99,7 +91,6 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 100 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
@@ -108,7 +99,6 @@ const GLOBAL_SOURCES: ResearchSource[] = [
     // Lightweight frontends (no anti-bot)
     {
         id: "src-old-reddit",
-        jobId: "seed-global",
         name: "Old Reddit",
         domain: "old.reddit.com",
         url: "https://old.reddit.com",
@@ -117,14 +107,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-teddit",
-        jobId: "seed-global",
         name: "Teddit (Reddit Frontend)",
         domain: "teddit.net",
         url: "https://teddit.net",
@@ -133,14 +121,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "WEB",
         enabled: true,
         crawlPolicy: { maxDepth: 2, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-hackernews-rss",
-        jobId: "seed-global",
         name: "Hacker News RSS",
         domain: "news.ycombinator.com",
         url: "https://news.ycombinator.com/rss",
@@ -149,14 +135,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "RSS",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 30 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-lobsters",
-        jobId: "seed-global",
         name: "Lobste.rs",
         domain: "lobste.rs",
         url: "https://lobste.rs/rss",
@@ -165,14 +149,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "RSS",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 25 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-devto-rss",
-        jobId: "seed-global",
         name: "DEV Community RSS",
         domain: "dev.to",
         url: "https://dev.to/feed",
@@ -181,7 +163,6 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "RSS",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 30 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
@@ -190,7 +171,6 @@ const GLOBAL_SOURCES: ResearchSource[] = [
     // API sources (for enrichment phase)
     {
         id: "src-arxiv",
-        jobId: "seed-global",
         name: "ArXiv",
         domain: "arxiv.org",
         url: "https://export.arxiv.org/api/query",
@@ -199,14 +179,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "API",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-crossref",
-        jobId: "seed-global",
         name: "Crossref",
         domain: "crossref.org",
         url: "https://api.crossref.org",
@@ -215,14 +193,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "API",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-openalex",
-        jobId: "seed-global",
         name: "OpenAlex",
         domain: "openalex.org",
         url: "https://api.openalex.org",
@@ -231,14 +207,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "API",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-semantic-scholar",
-        jobId: "seed-global",
         name: "Semantic Scholar",
         domain: "semanticscholar.org",
         url: "https://api.semanticscholar.org",
@@ -247,14 +221,12 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "API",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
     },
     {
         id: "src-crossref-dois",
-        jobId: "seed-global",
         name: "Crossref DOIs",
         domain: "crossref.org",
         url: "https://api.crossref.org/works",
@@ -263,7 +235,6 @@ const GLOBAL_SOURCES: ResearchSource[] = [
         sourceType: "API",
         enabled: true,
         crawlPolicy: { maxDepth: 1, maxPages: 50 },
-        crawlStatus: "PENDING",
         relevanceScore: undefined,
         authorityScore: undefined,
         freshnessScore: undefined,
@@ -372,34 +343,47 @@ function calculateRelevanceScore(source: ResearchSource, query: string): number 
 
 export async function discoverSources(
     plan: { searchQueries: Array<{ query: string; expectedSourceTypes: SourceCategory[] }> },
-    options: { maxSources?: number; minAuthorityScore?: number } = {}
+    options: { maxSources?: number; minAuthorityScore?: number; constraints?: ResearchConstraints } = {}
 ): Promise<SourceDiscoveryResult> {
     const { maxSources = 30, minAuthorityScore = 0 } = options
 
-    const allCandidates: Array<{ source: ResearchSource; score: number; matchedQuery: string }> = []
+    const allCandidates: Array<{ source: ResearchSource; score: number; matchedQuery: string; selection: SourceSelection }> = []
 
     for (const searchQuery of plan.searchQueries) {
-        const sources = await searchSources(searchQuery.query, {
+        let matches = await searchSources(searchQuery.query, {
             categories: searchQuery.expectedSourceTypes,
             maxResults: 50,
         })
+        let selection: SourceSelection = "category"
+        if (!matches.length && searchQuery.expectedSourceTypes.length) {
+            // The registry may file a named provider under a different category than the
+            // plan asked for. Returning nothing there would drop the source silently, so
+            // fall back to keyword relevance and record that this query bypassed the filter.
+            matches = await searchSources(searchQuery.query, { maxResults: 50 })
+            selection = "category-fallback"
+        }
 
-        for (const source of sources) {
+        for (const source of matches) {
             const score = calculateRelevanceScore(source, searchQuery.query)
-            allCandidates.push({ source, score, matchedQuery: searchQuery.query })
+            allCandidates.push({ source, score, matchedQuery: searchQuery.query, selection })
         }
     }
 
-    const uniqueSources = new Map<string, { source: ResearchSource; score: number; queries: string[] }>()
+    const uniqueSources = new Map<string, { source: ResearchSource; score: number; bestQuery: string; selection: SourceSelection; queries: string[] }>()
 
     for (const candidate of allCandidates) {
         const existing = uniqueSources.get(candidate.source.id)
-        if (!existing || candidate.score > existing.score) {
-            uniqueSources.set(candidate.source.id, {
-                source: candidate.source,
-                score: candidate.score,
-                queries: existing ? [...existing.queries, candidate.matchedQuery] : [candidate.matchedQuery],
-            })
+        if (!existing) {
+            uniqueSources.set(candidate.source.id, { source: candidate.source, score: candidate.score, bestQuery: candidate.matchedQuery, selection: candidate.selection, queries: [candidate.matchedQuery] })
+            continue
+        }
+        // Every query that surfaced the source stays in provenance; only the strongest
+        // one drives collection. Dropping the others would understate source coverage.
+        if (!existing.queries.includes(candidate.matchedQuery)) existing.queries.push(candidate.matchedQuery)
+        if (candidate.score > existing.score) {
+            existing.score = candidate.score
+            existing.bestQuery = candidate.matchedQuery
+            existing.selection = candidate.selection
         }
     }
 
@@ -410,6 +394,15 @@ export async function discoverSources(
     const totalCandidates = filtered.length
     const duplicateCount = allCandidates.length - uniqueSources.size
 
+    const constraints = options.constraints
+    filtered = filtered.filter(({ source }) =>
+        !constraints?.excludedDomains?.some(domain => domainMatches(source.domain, domain)) &&
+        (!constraints?.requiredCategories?.length || constraints.requiredCategories.includes(source.category)))
+    if (constraints?.preferredSources?.length) {
+        const preferred = constraints.preferredSources
+        const matches = (source: ResearchSource) => preferred.some(value => value === source.id || value === source.name || domainMatches(source.domain, value))
+        filtered.sort((a, b) => Number(matches(b.source)) - Number(matches(a.source)) || b.score - a.score)
+    }
     filtered = filtered.slice(0, maxSources)
 
     return {
@@ -417,23 +410,11 @@ export async function discoverSources(
         totalCandidates,
         filteredCount: filtered.length,
         duplicateCount,
+        queryProvenance: filtered.map(f => ({ registryId: f.source.id, domain: f.source.domain, bestQuery: f.bestQuery, queries: f.queries, selection: f.selection })),
     }
 }
 
-export function mapPrismaSource(source: {
-    id: string
-    name: string
-    domain: string
-    url: string
-    category: SourceCategory
-    priority: number
-    sourceType: SourceType
-    enabled: boolean
-    crawlPolicy: Record<string, unknown> | null
-    relevanceScore: number | null
-    authorityScore: number | null
-    freshnessScore: number | null
-}): ResearchSource {
+export function mapPrismaSource(source: StoredSource): ResearchSource {
     return {
         id: source.id,
         name: source.name,
@@ -443,7 +424,12 @@ export function mapPrismaSource(source: {
         priority: source.priority,
         sourceType: source.sourceType,
         enabled: source.enabled,
-        crawlPolicy: source.crawlPolicy as CrawlPolicy | undefined,
+        crawlPolicy: source.crawlPolicy == null ? undefined : z.object({
+            maxDepth: z.number().int().nonnegative(), maxPages: z.number().int().positive(),
+            allowedPaths: z.array(z.string()).optional(), blockedPaths: z.array(z.string()).optional(),
+            allowedDomains: z.array(z.string()).optional(), blockedDomains: z.array(z.string()).optional(),
+            waitFor: z.string().optional(), respectRobotsTxt: z.boolean().optional(), rateLimitMs: z.number().nonnegative().optional(),
+        }).parse(source.crawlPolicy),
         relevanceScore: source.relevanceScore ?? undefined,
         authorityScore: source.authorityScore ?? undefined,
         freshnessScore: source.freshnessScore ?? undefined,
@@ -475,7 +461,6 @@ export function normalizeUrl(url: string): string {
     try {
         const u = new URL(url)
         u.hash = ""
-        u.search = ""
         return u.href
     } catch {
         return url

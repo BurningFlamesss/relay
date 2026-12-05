@@ -75,13 +75,27 @@ export const MODEL_ROLES: Record<ModelRole, string[]> = {
  * The override is inserted at the front of the role's chain (tried first).
  */
 function readRoleOverride(role: ModelRole): string | undefined {
-    try {
-        if (typeof process === "undefined" || !process.env) return undefined
-        const value = process.env[`OPENROUTER_MODEL_${role.toUpperCase()}`]
-        return value && value.trim() ? value.trim() : undefined
-    } catch {
-        return undefined
-    }
+    return readEnv(`OPENROUTER_MODEL_${role.toUpperCase()}`)
+}
+
+function readEnv(name: string): string | undefined {
+    // Read through globalThis so this module stays safe if it is ever imported
+    // into a browser bundle where `process` is not defined.
+    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+    const value = env?.[name]
+    return value && value.trim() ? value.trim() : undefined
+}
+
+/**
+ * Optional comma-separated override for the global fallback chain. Set this when
+ * the default OpenRouter free models are unavailable at the configured provider
+ * (for example, Hack Club AI). When unset, the per-role defaults below are used.
+ */
+function readFallbackOverride(): string[] | undefined {
+    const value = readEnv("OPENROUTER_FALLBACK_MODELS")
+    if (!value) return undefined
+    const models = value.split(",").map(model => model.trim()).filter(Boolean)
+    return models.length > 0 ? models : undefined
 }
 
 for (const role of Object.keys(MODEL_ROLES) as ModelRole[]) {
@@ -127,6 +141,20 @@ export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
         maxContext: 128000,
         maxOutputTokens: 8192,
     },
+    "qwen/qwen3-32b": {
+        toolCalling: true,
+        structuredOutput: true,
+        vision: false,
+        maxContext: 131072,
+        maxOutputTokens: 16384,
+    },
+    "qwen/qwen4-35b-a3b": {
+        toolCalling: true,
+        structuredOutput: true,
+        vision: false,
+        maxContext: 1048576,
+        maxOutputTokens: 65536,
+    },
 }
 
 export function getModelCapabilities(modelId: string): ModelCapabilities {
@@ -142,11 +170,11 @@ export function getModelCapabilities(modelId: string): ModelCapabilities {
 export function getModelForRole(role: ModelRole, preferredModel?: string): string {
     if (preferredModel) return preferredModel
     const models = MODEL_ROLES[role]
-    return models[0]
+    return readRoleOverride(role) ?? models[0]
 }
 
 export function getFallbackModels(exclude: string[] = []): string[] {
-    const allModels = [
+    const allModels = readFallbackOverride() ?? [
         ...MODEL_ROLES.planner,
         ...MODEL_ROLES.extractor,
         ...MODEL_ROLES.researcher,

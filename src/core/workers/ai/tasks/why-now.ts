@@ -23,7 +23,7 @@ Evaluate timing signals including:
 OUTPUT: JSON with "whyNow" (narrative), "timingSignals" (array), "urgencyScore" (0-1).`
 
 export async function handleWhyNow(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<{ whyNow: string; timingSignals: Array<{ signal: string; source: string; strength: "weak" | "moderate" | "strong" }>; urgencyScore: number }> {
     const router = createModelRouter()
 

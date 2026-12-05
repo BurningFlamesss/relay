@@ -24,7 +24,7 @@ export function createScraperWorker(): Worker {
         }
     )
 
-    worker.on("completed", (job, result: ScraperResult) => console.log(`[SCRAPER] ${result.source}: ${result.signalCount} signals in ${result.durationMs}ms`))
+    worker.on("completed", (_job, result: ScraperResult) => console.log(`[SCRAPER] ${result.source}: ${result.signalCount} signals in ${result.durationMs}ms`))
     worker.on("failed", async (job, error) => {
         console.error(`[SCRAPER] ${job?.id} failed: ${error}`)
 

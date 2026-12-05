@@ -71,6 +71,8 @@ export type PhaseType = (typeof PhaseType)[keyof typeof PhaseType]
 export const ScrapingSourceType = {
   REDDIT: 'REDDIT',
   HACKER_NEWS: 'HACKER_NEWS',
+  G2: 'G2',
+  HASHNODE: 'HASHNODE',
   CAPTERRA: 'CAPTERRA',
   TRUSTPILOT: 'TRUSTPILOT',
   GITHUB: 'GITHUB',
@@ -217,6 +219,17 @@ export const ResearchStatus = {
 } as const
 
 export type ResearchStatus = (typeof ResearchStatus)[keyof typeof ResearchStatus]
+
+
+export const ResearchFailureCode = {
+  NO_EVIDENCE: 'NO_EVIDENCE',
+  VALIDATION_FAILURE: 'VALIDATION_FAILURE',
+  BUDGET_EXHAUSTED: 'BUDGET_EXHAUSTED',
+  PROVIDER_UNAVAILABLE: 'PROVIDER_UNAVAILABLE',
+  CONFIGURATION_ERROR: 'CONFIGURATION_ERROR'
+} as const
+
+export type ResearchFailureCode = (typeof ResearchFailureCode)[keyof typeof ResearchFailureCode]
 
 
 export const ResearchDepth = {

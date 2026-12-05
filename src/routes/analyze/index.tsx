@@ -25,7 +25,7 @@ const STAGE_LABELS: Record<Stage, string> = {
 }
 
 function RouteComponent() {
-  const { stage, isRunning, result, error, run, jobId, reset } = useAnalysis()
+  const { stage, isRunning, result, error, run, reset } = useAnalysis()
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   const handleSubmit = () => {

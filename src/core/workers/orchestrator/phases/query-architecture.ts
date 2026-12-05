@@ -5,12 +5,22 @@ import { createHash } from "node:crypto";
 import type { PhaseContext } from "../context";
 import { loadPhaseOutput, updatePhase } from "../phase-tracker";
 import { aiQueueEvents, enqueueAITask } from "#/core/queues.ts";
+import { z } from "zod";
+
+const QueryResultSchema = z.object({
+    queries: z.array(z.object({
+        query: z.string(),
+        intentLabel: z.enum(["COMPLAINT", "WORKAROUND", "DEMAND", "COMPETITOR", "FAILURE_POST", "FEATURE_REQUEST"]),
+        reasoning: z.string()
+    })),
+    negativeContextUsed: z.boolean()
+});
 
 export async function runQueryArchitecture(context: PhaseContext): Promise<QueryArchitectureResult> {
     const { jobId, topic, topicHash, filters, isDone } = context
 
     if (isDone("QUERY_ARCHITECTURE")) {
-        return loadPhaseOutput<QueryArchitectureResult>(jobId, "QUERY_ARCHITECTURE")
+        return loadPhaseOutput(jobId, "QUERY_ARCHITECTURE", QueryResultSchema)
     }
 
     await context.progress("QUERY_ARCHITECTURE", "Generating search queries...")
@@ -55,7 +65,7 @@ export async function runQueryArchitecture(context: PhaseContext): Promise<Query
         cacheKey
     })
 
-    const result = (await aiJob.waitUntilFinished(aiQueueEvents, AI_CALL_TIMEOUT_MS)) as QueryArchitectureResult
+    const result = QueryResultSchema.parse(await aiJob.waitUntilFinished(aiQueueEvents, AI_CALL_TIMEOUT_MS))
 
     await updatePhase(jobId, "QUERY_ARCHITECTURE", "COMPLETED", {
         output: result,

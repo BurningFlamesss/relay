@@ -1,244 +1,231 @@
-import { prisma } from "#/db.ts";
-import { serverEnv } from "#/env/server.ts";
-import type { PhaseContext } from "#/core/workers/orchestrator/context.ts";
-import { updateResearchPhase } from "../phase-tracker.ts";
-import { publishProgress } from "#/core/redis.ts";
-import { createCrawlerService } from "#/core/crawler/service.ts";
-import type { CrawlOptions } from "#/core/crawler/service.ts";
-import { resolveSourceCrawlTarget } from "#/core/research/source-search.ts";
+import { prisma } from "#/db.ts"
+import { serverEnv } from "#/env/server.ts"
+import { createCrawlerService } from "#/core/crawler/service.ts"
+import { publicTargetUrl, domainMatches } from "#/core/crawler/public-url.ts"
+import { resolveSourceCrawlTarget } from "#/core/research/source-search.ts"
+import { ResearchConstraintsSchema, ResearchPlanSchema } from "#/core/research/orchestration/planner.ts"
+import {
+    allocateSourceBudget,
+    buildDocumentProvenance,
+    detectContentKind,
+    ledgerFor,
+    matchAnchors,
+    queryAnchors,
+    readCrawlLedger,
+    remainingAllocation,
+} from "#/core/research/orchestration/provenance.ts"
 import { createHash } from "node:crypto"
+import { z } from "zod"
+import { readPhaseState, ResearchStoppedError, saveResearchPhase, toJson, updateResearchPhase, withActiveResearchJob } from "../phase-tracker.ts"
+import type { ResearchPhaseContext } from "../phase-tracker.ts"
+import { ResearchFailureError } from "#/core/research/failure.ts"
+import type { CrawlLedger } from "#/core/research/orchestration/provenance.ts"
 
-const MAX_CONCURRENT_CRAWLS = 3
+/** Persisted crawl state: the allocation ledger plus the outbound-request counter and rejection log. */
+const crawlStateSchema = z.object({
+    requestsStarted: z.number().int().nonnegative().default(0),
+    rejected: z.array(z.object({ url: z.string(), sourceId: z.string(), reason: z.string(), detail: z.string().default("") })).default([]),
+}).partial()
 
-export async function runResearchCrawling(context: PhaseContext, iterationNumber = 0): Promise<void> {
-    const { jobId, isDone } = context
+const discoveryOutputSchema = z.object({
+    assignments: z.array(z.object({
+        sourceId: z.string(), bestQuery: z.string().default(""), queries: z.array(z.string()).default([]),
+        selection: z.enum(["category", "category-fallback"]).default("category"),
+    })).default([]),
+}).partial()
 
-    if (isDone("RESEARCH_CRAWLING") && iterationNumber === 0) {
-        return
-    }
+const SKIPPED = {
+    completed: "Already collected for this source",
+    allocation: (max: number, pages: number) => `Page budget exhausted: allocation ${max} of ${pages} pages`,
+    request: "Collection request budget exhausted before this source",
+    stored: "Stored documents already cover this source allocation",
+} as const
 
-    const phaseName = iterationNumber === 0 ? "RESEARCH_CRAWLING" : `RESEARCH_CRAWLING_ITER_${iterationNumber}`
+export async function runResearchCrawling(context: ResearchPhaseContext): Promise<void> {
+    const { jobId, userId } = context
+    await context.assertActive()
+    if (context.isDone("RESEARCH_CRAWLING")) return
+    await context.progress("RESEARCH_CRAWLING", "Collecting a bounded pass of sources...")
+    await updateResearchPhase(jobId, "RESEARCH_CRAWLING", "RUNNING", undefined, userId)
+    const job = await prisma.researchJob.findUniqueOrThrow({ where: { id: jobId } })
+    const constraints = ResearchConstraintsSchema.parse(job.constraints ?? {})
+    const plan = ResearchPlanSchema.parse(job.plan)
+    const state = readPhaseState(job.phaseState)
+    const selected = await prisma.researchSource.findMany({ where: { jobId, enabled: true }, orderBy: [{ priority: "desc" }, { id: "asc" }], take: job.maxSources })
+    if (!selected.length) throw new ResearchFailureError("NO_EVIDENCE", "No sources to crawl")
+    const eligible = selected.filter(source =>
+        !constraints.excludedDomains?.some(domain => domainMatches(source.domain, domain)) &&
+        (!constraints.requiredCategories?.length || constraints.requiredCategories.includes(source.category)))
+    if (!eligible.length) throw new ResearchFailureError("CONFIGURATION_ERROR", "Every selected source is excluded by the research constraints", { selected: selected.length })
 
-    if (iterationNumber === 0) {
-        await context.progress("RESEARCH_CRAWLING", "Crawling sources with Crawl4AI...")
-        await updateResearchPhase(jobId, "RESEARCH_CRAWLING", "RUNNING")
-        await prisma.researchJob.update({
-            where: { id: jobId },
-            data: { currentStage: "crawling" },
-        })
-    } else {
-        await context.progress("RESEARCH_CRAWLING", `Crawling iteration ${iterationNumber + 1}...`)
-    }
-
-    const sources = await prisma.researchSource.findMany({
-        where: {
-            jobId,
-            enabled: true,
-            ...(iterationNumber === 0 ? {} : { crawlStatus: { in: ["PENDING", "FAILED"] } }),
-        },
-        orderBy: { priority: "desc" },
+    const intents = new Map(plan.searchQueries.map(query => [query.query, query.intent]))
+    const assigned = new Map(discoveryOutputSchema.parse(state.RESEARCH_DISCOVERY?.output ?? {}).assignments?.map(row => [row.sourceId, row]))
+    const inputs = eligible.map(source => {
+        const row = assigned.get(source.id)
+        // Positional query reuse would attribute a document to a query that never
+        // surfaced it; fall back to the first query only when discovery saved none.
+        const query = row?.bestQuery || plan.searchQueries[0]?.query || job.question
+        return { id: source.id, domain: source.domain, query, queryIntent: intents.get(query) ?? "exploratory", discoveryQueries: row?.queries ?? [], selection: row?.selection ?? "category" }
     })
 
-    if (sources.length === 0) {
-        if (iterationNumber === 0) {
-            await updateResearchPhase(jobId, "RESEARCH_CRAWLING", "FAILED", {
-                errorMessage: "No sources to crawl",
-            })
-        }
-        return
+    const saved = crawlStateSchema.parse(state.RESEARCH_CRAWLING?.output ?? {})
+    // Persist the allocation before any I/O so a retry reuses this ledger instead of
+    // re-drawing one that could favour a different source order.
+    const existingLedger = readCrawlLedger(state.RESEARCH_CRAWLING?.output)
+    const reusable = (row: CrawlLedger | null) => row !== null && row.pageBudget === job.maxPages && row.assignments.length === inputs.length
+    const ledger: CrawlLedger = existingLedger && reusable(existingLedger) ? existingLedger : allocateSourceBudget(inputs, job.maxPages).ledger
+    if (!reusable(existingLedger)) {
+        await withActiveResearchJob(jobId, userId, tx => saveResearchPhase(tx, jobId, "RESEARCH_CRAWLING", "RUNNING", {
+            output: { ...ledger, requestsStarted: saved.requestsStarted ?? 0, rejected: saved.rejected ?? [] },
+        }))
     }
-
     const crawler = createCrawlerService()
+    const rejected: { url: string; sourceId: string; reason: string; detail: string }[] = saved.rejected ?? []
+    let requestsStarted = saved.requestsStarted ?? 0
+    const storedRows = await prisma.researchDocument.findMany({ where: { jobId }, select: { sourceId: true } })
+    const storedBySource = new Map<string, number>()
+    for (const row of storedRows) storedBySource.set(row.sourceId ?? "", (storedBySource.get(row.sourceId ?? "") ?? 0) + 1)
+    const sourcesWithDocuments = new Set(storedBySource.keys())
+    let count = storedRows.length
 
-    // The research question drives every source's search query so we crawl
-    // topically relevant pages rather than source homepages/feeds.
-    const job = await prisma.researchJob.findUnique({
-        where: { id: jobId },
-        select: { plan: true, question: true },
-    })
-    const plan = job?.plan as { question?: string } | null
-    const researchQuery = (plan?.question ?? job?.question ?? "").trim()
-
-    let processedCount = 0
-    let failedCount = 0
-
-    for (let i = 0; i < sources.length; i += MAX_CONCURRENT_CRAWLS) {
-        const batch = sources.slice(i, i + MAX_CONCURRENT_CRAWLS)
-
-        for (const source of batch) {
-            // Resolve a topic-scoped crawl target for this source.
-            const target = resolveSourceCrawlTarget(source, researchQuery)
-            const crawlOptions: CrawlOptions = {
-                concurrency: 1,
-                timeoutMs: serverEnv.RESEARCH_CRAWL_TIMEOUT_MS,
-                extractLinks: true,
-                extractMedia: false,
-                sourceType: target.sourceType,
-                apiParams: target.apiParams,
-            }
-
-            const crawlStartedAt = Date.now()
-
-            // Tell the user exactly which website/query is about to be scraped
-            await publishProgress({
-                type: "CRAWL_URL_START",
-                jobId,
-                url: target.url,
-                message: researchQuery
-                    ? `Scraping ${source.domain} for "${researchQuery}"`
-                    : `Scraping ${source.domain} (${source.name})`,
-                timestamp: Date.now(),
-                metadata: {
-                    name: source.name,
-                    domain: source.domain,
-                    category: source.category,
-                    sourceType: target.sourceType,
-                    query: researchQuery || undefined,
-                },
-            })
-
-            try {
-                console.log(`[CRAWLING] Processing ${source.name} (${target.sourceType}) - ${target.url}`)
-                const results = await crawler.crawlSourceByType(target.url, target.sourceType, crawlOptions)
-                
-                // For RSS/API, we might get multiple results; for WEB, we get 1
-                for (const result of results) {
-                    if (result.success) {
-                        await prisma.researchSource.update({
-                            where: { id: source.id },
-                            data: {
-                                crawlStatus: "COMPLETED",
-                                crawlError: null,
-                                crawledAt: new Date(),
-                                pagesCrawled: 1,
-                            },
-                        })
-
-                        const content = result.markdown ?? result.text ?? ""
-                        // Scope the hash to the job so documents from different
-                        // research jobs never overwrite / steal each other.
-                        const contentHash = createHash("sha256").update(content + result.url + jobId).digest("hex").slice(0, 32)
-
-                        await prisma.researchDocument.upsert({
-                            where: { contentHash },
-                            create: {
-                                id: `doc-${jobId}-${source.id}-${Date.now()}`,
-                                jobId,
-                                sourceId: source.id,
-                                url: result.url,
-                                canonicalUrl: undefined,
-                                title: result.title,
-                                description: result.description,
-                                author: result.author,
-                                publishedAt: result.publishedAt ? new Date(result.publishedAt) : null,
-                                domain: source.domain,
-                                content: content || "Content extracted via " + target.sourceType,
-                                markdown: result.markdown ?? undefined,
-                                headings: result.headings?.map(h => `${"#".repeat(h.level)} ${h.text}`) ?? [],
-                                language: result.language,
-                                wordCount: result.wordCount ?? content.length ?? 0,
-                                contentHash,
-                                metadata: result.metadata as any,
-                                status: "PENDING",
-                            },
-                            update: {
-                                jobId,
-                                sourceId: source.id,
-                                url: result.url,
-                                title: result.title,
-                                description: result.description,
-                                author: result.author,
-                                publishedAt: result.publishedAt ? new Date(result.publishedAt) : null,
-                                domain: source.domain,
-                                content: content || "Content extracted via " + target.sourceType,
-                                markdown: result.markdown ?? undefined,
-                                headings: result.headings?.map(h => `${"#".repeat(h.level)} ${h.text}`) ?? [],
-                                language: result.language,
-                                wordCount: result.wordCount ?? content.length ?? 0,
-                                metadata: result.metadata as any,
-                                status: "PENDING",
-                            },
-                        })
-
-                        processedCount++
-
-                        await publishProgress({
-                            type: "CRAWL_URL_DONE",
-                            jobId,
-                            url: result.url,
-                            message: `Scraped ${result.title ?? source.domain}`,
-                            duration: Date.now() - crawlStartedAt,
-                            signalCount: processedCount,
-                            timestamp: Date.now(),
-                            metadata: {
-                                name: source.name,
-                                domain: source.domain,
-                                wordCount: result.wordCount ?? content.length ?? 0,
-                            },
-                        })
-                    } else {
-                        await prisma.researchSource.update({
-                            where: { id: source.id },
-                            data: {
-                                crawlStatus: "FAILED",
-                                crawlError: result.error ?? "Crawl failed",
-                                crawledAt: new Date(),
-                                pagesCrawled: 0,
-                            },
-                        })
-                        failedCount++
-
-                        await publishProgress({
-                            type: "CRAWL_URL_FAILED",
-                            jobId,
-                            url: target.url,
-                            message: `Failed to scrape ${source.domain}`,
-                            error: result.error ?? "Crawl failed",
-                            duration: Date.now() - crawlStartedAt,
-                            timestamp: Date.now(),
-                            metadata: { name: source.name, domain: source.domain },
-                        })
-                    }
-                }
-            } catch (error) {
-                console.error(`[CRAWLING] Error processing ${source.name}:`, error)
-                await prisma.researchSource.update({
-                    where: { id: source.id },
-                    data: {
-                        crawlStatus: "FAILED",
-                        crawlError: error instanceof Error ? error.message : "Crawl failed",
-                        crawledAt: new Date(),
-                        pagesCrawled: 0,
-                    },
-                })
-                failedCount++
-
-                await publishProgress({
-                    type: "CRAWL_URL_FAILED",
-                    jobId,
-                    url: target.url,
-                    message: `Failed to scrape ${source.domain}`,
-                    error: error instanceof Error ? error.message : "Crawl failed",
-                    duration: Date.now() - crawlStartedAt,
-                    timestamp: Date.now(),
-                    metadata: { name: source.name, domain: source.domain },
-                })
-            }
+    for (const source of eligible) {
+        await context.assertActive()
+        const assignment = ledgerFor(ledger, source.id)
+        if (!assignment) {
+            await withActiveResearchJob(jobId, userId, tx => tx.researchSource.update({ where: { id: source.id }, data: { crawlStatus: "SKIPPED", crawlError: SKIPPED.request } }))
+            continue
+        }
+        if (source.crawlStatus === "COMPLETED") continue
+        const remaining = remainingAllocation(ledger, source.id, storedBySource.get(source.id) ?? 0, count)
+        if (remaining <= 0) {
+            const reason = assignment.maxDocuments === 0
+                ? SKIPPED.allocation(0, ledger.pageBudget)
+                : (storedBySource.get(source.id) ?? 0) >= assignment.maxDocuments ? SKIPPED.stored : SKIPPED.allocation(assignment.maxDocuments, ledger.pageBudget)
+            await withActiveResearchJob(jobId, userId, tx => tx.researchSource.update({ where: { id: source.id }, data: { crawlStatus: "SKIPPED", crawlError: reason } }))
+            continue
         }
 
-        await publishProgress({
-            type: "SIGNAL_COUNT_UPDATE",
-            jobId,
-            signalCount: processedCount,
-            message: `${processedCount} sources crawled, ${failedCount} failed`,
-            timestamp: Date.now(),
-        })
+        const query = [assignment.query, constraints.region, constraints.language].filter(Boolean).join(" ")
+        const anchors = queryAnchors(query)
+        const target = resolveSourceCrawlTarget(source, query)
+        try {
+            publicTargetUrl(target.url, constraints.excludedDomains)
+            // Reserve before I/O so a crash or retry cannot re-spend the request budget.
+            const room = await withActiveResearchJob(jobId, userId, async tx => {
+                const stored = await tx.researchJob.findUniqueOrThrow({ where: { id: jobId }, select: { phaseState: true } })
+                const reserved = crawlStateSchema.parse(readPhaseState(stored.phaseState).RESEARCH_CRAWLING?.output ?? {})
+                if ((reserved.requestsStarted ?? 0) >= ledger.requestBudget) return 0
+                requestsStarted = (reserved.requestsStarted ?? 0) + 1
+                await saveResearchPhase(tx, jobId, "RESEARCH_CRAWLING", "RUNNING", { output: { ...ledger, requestsStarted, rejected } })
+                return remaining
+            })
+            if (!room) {
+                await withActiveResearchJob(jobId, userId, tx => tx.researchSource.update({ where: { id: source.id }, data: { crawlStatus: "SKIPPED", crawlError: SKIPPED.request } }))
+                break
+            }
+            const results = await crawler.crawlSourceByType(target.url, target.sourceType, {
+                assertActive: context.assertActive,
+                maxPages: room, timeoutMs: serverEnv.RESEARCH_CRAWL_TIMEOUT_MS,
+                extractLinks: false, extractMedia: false, blockedDomains: constraints.excludedDomains, apiParams: target.apiParams,
+            })
+            await context.assertActive()
+            let acceptedCount = 0
+            await withActiveResearchJob(jobId, userId, async tx => {
+                for (const result of results) {
+                    const content = result.markdown ?? result.text ?? ""
+                    if (!result.success || !content.trim()) {
+                        rejected.push({ url: result.url, sourceId: source.id, reason: "empty-response", detail: result.error ?? "no content" })
+                        continue
+                    }
+                    try {
+                        publicTargetUrl(result.url, constraints.excludedDomains)
+                    } catch (error) {
+                        rejected.push({ url: result.url, sourceId: source.id, reason: "url-rejected", detail: error instanceof Error ? error.message : "failed public-url validation" })
+                        continue
+                    }
+                    if (constraints.language && result.language?.toLowerCase() !== constraints.language.toLowerCase()) {
+                        rejected.push({ url: result.url, sourceId: source.id, reason: "language-mismatch", detail: `${result.language ?? "unknown"} != ${constraints.language}` })
+                        continue
+                    }
+                    if (constraints.freshnessDays) {
+                        const date = result.publishedAt ? Date.parse(result.publishedAt) : NaN
+                        if (!Number.isFinite(date) || date < Date.now() - constraints.freshnessDays * 86400000) {
+                            rejected.push({ url: result.url, sourceId: source.id, reason: "outside-freshness-window", detail: result.publishedAt ?? "date unknown" })
+                            continue
+                        }
+                    }
+                    const match = matchAnchors(content, result.title, anchors)
+                    if (!match.matched) {
+                        // Topic only in the title is not evidence about the topic.
+                        rejected.push({ url: result.url, sourceId: source.id, reason: "query-anchor-missing", detail: match.titleOnlyAnchors.length ? `title-only: ${match.titleOnlyAnchors.join(",")}` : `anchors: ${anchors.join(",")}` })
+                        continue
+                    }
+                    if (acceptedCount >= room) {
+                        rejected.push({ url: result.url, sourceId: source.id, reason: "allocation-full", detail: `above ${room} page allocation` })
+                        continue
+                    }
+                    // URL identity is stable across attempts even if a provider's content changes.
+                    const identity = createHash("sha256").update(JSON.stringify([jobId, result.url])).digest("hex")
+                    const publishedAt = result.publishedAt && Number.isFinite(Date.parse(result.publishedAt)) ? new Date(result.publishedAt) : null
+                    const domain = new URL(result.url).hostname
+                    const contentKind = detectContentKind({ url: result.url, domain, metadata: result.metadata, title: result.title })
+                    const provenance = buildDocumentProvenance({
+                        sourceId: source.id, domain, query: assignment.query, queryIntent: assignment.queryIntent,
+                        contentKind, match, requestIndex: requestsStarted, selection: assignment.selection,
+                    })
+                    await tx.researchDocument.upsert({
+                        where: { contentHash: identity }, update: {},
+                        create: {
+                            id: `doc-${identity}`, jobId, sourceId: source.id, url: result.url, title: result.title,
+                            description: result.description, author: result.author, publishedAt,
+                            domain, content, markdown: result.markdown,
+                            headings: result.headings?.map(h => `${"#".repeat(Math.min(6, Math.max(1, h.level)))} ${h.text}`) ?? [],
+                            language: result.language, wordCount: content.split(/\s+/).filter(Boolean).length, contentHash: identity,
+                            metadata: toJson({ ...result.metadata, contentKind, provenance, originalContent: content }), status: "PENDING",
+                        },
+                    })
+                    acceptedCount++
+                }
+                await tx.researchSource.update({
+                    where: { id: source.id },
+                    data: { crawlStatus: "COMPLETED", crawlError: acceptedCount ? null : `Collected nothing usable: ${[...new Set(rejected.filter(row => row.sourceId === source.id).map(row => row.reason))].join(",") || "no results"}`, crawledAt: new Date(), pagesCrawled: acceptedCount },
+                })
+            })
+            count = await prisma.researchDocument.count({ where: { jobId } })
+            storedBySource.set(source.id, await prisma.researchDocument.count({ where: { jobId, sourceId: source.id } }))
+            if (acceptedCount) sourcesWithDocuments.add(source.id)
+        } catch (error) {
+            if (error instanceof ResearchStoppedError) throw error
+            await withActiveResearchJob(jobId, userId, tx => tx.researchSource.update({
+                where: { id: source.id }, data: { crawlStatus: "FAILED", crawlError: error instanceof Error ? error.message : "Crawl failed", crawledAt: new Date() },
+            }))
+        }
     }
 
-    if (iterationNumber === 0) {
-        await updateResearchPhase(jobId, "RESEARCH_CRAWLING", "COMPLETED", {
-            summary: `${processedCount} sources crawled successfully, ${failedCount} failed`,
-        })
-        await context.phaseDone("RESEARCH_CRAWLING", `${processedCount} sources crawled`)
+    // A source left PENDING must not look merely untried: say which budget excluded it.
+    const untouched = await prisma.researchSource.findMany({ where: { jobId, crawlStatus: "PENDING" }, select: { id: true, enabled: true } })
+    const requestExhausted = requestsStarted >= ledger.requestBudget
+    for (const row of untouched) {
+        const reason = !row.enabled
+            ? "Source disabled by the research constraints"
+            : requestExhausted ? SKIPPED.request : SKIPPED.allocation(ledgerFor(ledger, row.id)?.maxDocuments ?? 0, ledger.pageBudget)
+        await withActiveResearchJob(jobId, userId, tx => tx.researchSource.update({ where: { id: row.id }, data: { crawlStatus: "SKIPPED", crawlError: reason } }))
     }
+
+    if (!count) {
+        const reasons = [...new Set(rejected.map(row => row.reason))]
+        const diagnostics = { requestsStarted, requestBudget: ledger.requestBudget, pageBudget: ledger.pageBudget, rejectedReasons: reasons, rejected: rejected.length }
+        // Nothing was attempted because every allocation was zero: that is a budget
+        // outcome, not a statement that the sources hold no evidence.
+        if (!requestsStarted) throw new ResearchFailureError("BUDGET_EXHAUSTED", "Collection produced no usable documents: every source allocation was zero", diagnostics)
+        throw new ResearchFailureError("NO_EVIDENCE", `Collection produced no usable documents${reasons.length ? ` (${reasons.join(", ")})` : ""}`, diagnostics)
+    }
+    await withActiveResearchJob(jobId, userId, async tx => {
+        await tx.researchJob.update({ where: { id: jobId }, data: { iterationsDone: 1 } })
+        await saveResearchPhase(tx, jobId, "RESEARCH_CRAWLING", "COMPLETED", {
+            output: { ...ledger, requestsStarted, rejected },
+            summary: `${count} documents collected in one pass from ${sourcesWithDocuments.size}/${eligible.length} sources (${rejected.length} rejected, ${requestsStarted}/${ledger.requestBudget} collection requests)`,
+        })
+    })
+    await context.phaseDone("RESEARCH_CRAWLING", `${count} documents collected in one pass`)
 }

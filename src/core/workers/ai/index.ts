@@ -19,8 +19,7 @@ export function createAIWorker(): Worker {
             concurrency: AI_CONCURRENCY,
             limiter: {
                 max: RATE_LIMIT_MAX,
-                duration: RATE_LIMIT_WINDOW,
-                groupKey: (_jobId: string) => "global"
+                duration: RATE_LIMIT_WINDOW
             },
             lockDuration: AI_LOCK_DURATION,
             lockRenewTime: AI_LOCK_DURATION / 5,

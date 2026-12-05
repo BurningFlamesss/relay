@@ -81,6 +81,9 @@ interface ProgressTrackerProps {
   iteration: number
   isComplete: boolean
   hasError: boolean
+  isCancelled?: boolean
+  isQueued?: boolean
+  pipeline?: 'research' | 'analysis'
   startedAt: number | null
   connected?: boolean
   lastEventAt?: number | null
@@ -95,6 +98,9 @@ export function ProgressTracker({
   iteration,
   isComplete,
   hasError,
+  isCancelled = false,
+  isQueued = false,
+  pipeline,
   startedAt,
   connected = false,
   lastEventAt,
@@ -103,18 +109,19 @@ export function ProgressTracker({
   // Re-render every second so elapsed time / "last update" stay live.
   const [, setTick] = useState(0)
   useEffect(() => {
+    if (isComplete || hasError || isCancelled) return
     const id = setInterval(() => setTick(t => t + 1), 1000)
     return () => clearInterval(id)
-  }, [])
+  }, [isComplete, hasError, isCancelled])
 
   const phasesMap = useMemo(() => new Map(phases), [phases])
-  const now = Date.now()
+  const now = (isComplete || hasError || isCancelled) && lastEventAt ? lastEventAt : Date.now()
   const duration = startedAt ? now - startedAt : 0
   const sinceLastEvent = lastEventAt ? now - lastEventAt : null
 
   // Determine which pipeline to display (research vs analysis)
   const isResearch =
-    currentPhase?.startsWith('RESEARCH_') ||
+    pipeline === 'research' || currentPhase?.startsWith('RESEARCH_') ||
     phases.some(([p]) => p.startsWith('RESEARCH_'))
   const displayPhases = isResearch ? RESEARCH_PHASES : PHASE_ORDER.slice(0, 13)
 
@@ -208,10 +215,10 @@ export function ProgressTracker({
           <div>
             <div className="flex items-center gap-3">
               <h2 className="text-2xl font-bold">
-                {hasError ? 'Research Failed' : isComplete ? 'Research Complete' : 'Processing Research'}
+                {isCancelled ? 'Research Cancelled' : hasError ? 'Research Failed' : isComplete ? 'Research Complete' : isQueued ? 'Research Queued' : 'Processing Research'}
               </h2>
               {/* Live connection badge */}
-              {!isComplete && !hasError && (
+              {!isComplete && !hasError && !isCancelled && (
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
                   connected ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
                 }`}>
@@ -225,9 +232,9 @@ export function ProgressTracker({
             {currentPhase && (
               <p className="text-gray-600 mt-1">{PHASE_LABELS[currentPhase]}</p>
             )}
-            {!isComplete && !hasError && sinceLastEvent != null && (
+            {!isComplete && !hasError && !isCancelled && sinceLastEvent != null && (
               <p className="text-xs text-gray-400 mt-1">
-                Last activity {formatDuration(sinceLastEvent)} ago
+                Last update {formatDuration(sinceLastEvent)} ago
               </p>
             )}
           </div>
@@ -261,7 +268,7 @@ export function ProgressTracker({
           <div className="flex items-center justify-between text-sm text-gray-500 mt-2">
             <span>
               {iteration > 0 && `Iteration ${iteration} • `}
-              {currentPhase ? PHASE_LABELS[currentPhase] : 'Starting…'}
+              {currentPhase ? PHASE_LABELS[currentPhase] : isQueued ? 'Waiting for a worker' : 'No phase started'}
             </span>
             <span>{completedPhases}/{displayPhases.length} phases</span>
           </div>
@@ -289,7 +296,7 @@ export function ProgressTracker({
       </div>
 
       {/* Live "currently scraping" panel */}
-      {!isComplete && !hasError && activeCrawls.length > 0 && (
+      {!isComplete && !hasError && !isCancelled && activeCrawls.length > 0 && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
           <div className="flex items-center gap-2 mb-3">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
@@ -355,7 +362,7 @@ export function ProgressTracker({
                     <div className="text-sm text-gray-600 truncate">{progress.message}</div>
                   )}
                 </div>
-                {progress?.completedAt && progress?.startedAt && (
+                {progress?.completedAt && progress.startedAt && (
                   <div className="text-sm text-gray-500 shrink-0">
                     {formatDuration(progress.completedAt - progress.startedAt)}
                   </div>

@@ -1,5 +1,5 @@
 import type { CandidateData } from "#/core/types.ts";
-import { norm, recencyScore, sigmoid } from "./normalizers";
+import { clampUnit, norm, recencyScore, sigmoid } from "./normalizers";
 
 export const PROBLEM_WEIGHTS = {
     frequencyNorm: 0.3,
@@ -22,7 +22,7 @@ export function scoreProblem(candidate: CandidateData): number {
     const recency = recencyScore(cluster.signals)
     const demandNorm = sigmoid(cluster.demandSignalCount, 0.2)
 
-    return (
+    return clampUnit(
         frequencyNorm * weight.frequencyNorm +
         intensityNorm * weight.intensityNorm +
         recency * weight.recencyBonus +

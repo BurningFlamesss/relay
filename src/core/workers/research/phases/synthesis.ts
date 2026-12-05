@@ -1,116 +1,54 @@
-import { aiQueueEvents, enqueueAITask } from "#/core/queues.ts";
-import { AI_CALL_TIMEOUT_MS } from "#/core/types.ts";
-import { prisma } from "#/db.ts";
-import { publishProgress } from "#/core/redis.ts";
-import type { PhaseContext } from "#/core/workers/orchestrator/context.ts";
-import { updateResearchPhase } from "../phase-tracker.ts";
-import { createResearchSynthesizer } from "#/core/research/orchestration/synthesizer.ts";
-import { createCitationResolver } from "#/core/research/orchestration/citation-resolver.ts";
+import { prisma } from "#/db.ts"
+import { createResearchSynthesizer, SYNTHESIS_EVIDENCE_LIMIT } from "#/core/research/orchestration/synthesizer.ts"
+import { createCitationResolver } from "#/core/research/orchestration/citation-resolver.ts"
+import { mapStoredDocument } from "#/core/research/orchestration/normalizer.ts"
+import { ResearchPlanSchema } from "#/core/research/orchestration/planner.ts"
+import { selectSynthesisEvidence } from "#/core/research/orchestration/provenance.ts"
+import { EvidenceCoverageSchema } from "./analysis.ts"
+import { ResearchFailureError } from "#/core/research/failure.ts"
+import { loadResearchPhaseOutput, saveResearchPhase, toJson, updateResearchPhase, withActiveResearchJob } from "../phase-tracker.ts"
+import type { ResearchPhaseContext } from "../phase-tracker.ts"
 
-export async function runResearchSynthesis(context: PhaseContext): Promise<void> {
-    const { jobId, isDone, userId } = context
-
-    if (isDone("RESEARCH_SYNTHESIS")) {
-        return
-    }
-
-    await context.progress("RESEARCH_SYNTHESIS", "Synthesizing final research report...")
-    await updateResearchPhase(jobId, "RESEARCH_SYNTHESIS", "RUNNING")
-    await prisma.researchJob.update({
-        where: { id: jobId },
-        data: { currentStage: "synthesizing" },
+export async function runResearchSynthesis(context: ResearchPhaseContext): Promise<void> {
+    const { jobId, userId } = context
+    await context.assertActive()
+    if (context.isDone("RESEARCH_SYNTHESIS")) throw new ResearchFailureError("VALIDATION_FAILURE", "Synthesis checkpoint exists without terminal completion", { jobId })
+    await context.progress("RESEARCH_SYNTHESIS", "Synthesizing an evidence-grounded report...")
+    await updateResearchPhase(jobId, "RESEARCH_SYNTHESIS", "RUNNING", undefined, userId)
+    const job = await prisma.researchJob.findUniqueOrThrow({ where: { id: jobId } })
+    const storedDocs = await prisma.researchDocument.findMany({ where: { jobId } })
+    const storedEvidence = await prisma.evidence.findMany({ where: { jobId }, orderBy: { id: "asc" } })
+    if (!storedDocs.length || !storedEvidence.length) throw new ResearchFailureError("NO_EVIDENCE", "Insufficient data for synthesis", { documents: storedDocs.length, evidence: storedEvidence.length })
+    const coverage = await loadResearchPhaseOutput(jobId, "RESEARCH_ANALYSIS", EvidenceCoverageSchema)
+    const plan = ResearchPlanSchema.parse(job.plan)
+    const documents = storedDocs.map(mapStoredDocument)
+    const evidence = storedEvidence.map(ev => ({ ...ev, location: ev.location ?? undefined, startOffset: ev.startOffset ?? undefined, endOffset: ev.endOffset ?? undefined, citations: [] }))
+    const resolver = createCitationResolver()
+    const sourceRefs = await resolver.getSourceReferences(jobId)
+    const report = await createResearchSynthesizer().synthesize(plan, documents, evidence, sourceRefs, context.assertActive)
+    report.id = `report-${jobId}`
+    report.keyFindings = report.keyFindings.map((finding, index) => ({ ...finding, id: `finding-${jobId}-${index}` }))
+    report.limitations = [...new Set([...report.limitations, ...coverage.limitations])]
+    const domainByDoc = new Map(documents.map(doc => [doc.id, doc.domain]))
+    const evidenceSelection = selectSynthesisEvidence(evidence.map(ev => ({ id: ev.id, documentId: ev.documentId, relevance: ev.relevance, domain: domainByDoc.get(ev.documentId) })), SYNTHESIS_EVIDENCE_LIMIT)
+    const citations = await resolver.resolveCitations(evidence, documents)
+    await withActiveResearchJob(jobId, userId, async tx => {
+        // Related outputs and terminal success commit together, after the cancellation lock.
+        await tx.citation.deleteMany({ where: { evidence: { jobId } } })
+        if (citations.length) await tx.citation.createMany({ data: citations.map(({ documentId: _documentId, ...citation }) => citation) })
+        await tx.researchFinding.deleteMany({ where: { jobId } })
+        // Attribution is derived per run, so only the persisted columns are written; the
+        // report JSON keeps the scoped form the reader shows.
+        await tx.researchFinding.createMany({ data: report.keyFindings.map(({ id, claim, explanation, evidenceIds, confidence, category }, order) => ({ id, jobId, order, claim, explanation, evidenceIds, confidence, category: category ?? null })) })
+        const data = {
+            title: report.title, executiveSummary: report.executiveSummary, keyFindings: toJson(report.keyFindings),
+            detailedAnalysis: toJson(report.detailedAnalysis), disagreements: toJson(report.disagreements),
+            limitations: report.limitations, conclusion: report.conclusion, sources: toJson(report.sources),
+            wordCount: report.wordCount, readingTimeMinutes: report.readingTimeMinutes,
+        }
+        await tx.researchReport.upsert({ where: { jobId }, create: { id: report.id, jobId, ...data }, update: data })
+        await saveResearchPhase(tx, jobId, "RESEARCH_SYNTHESIS", "COMPLETED", { output: { evidenceSelection }, summary: `${report.keyFindings.length} persisted findings, ${report.wordCount} words` })
+        await tx.researchJob.update({ where: { id: jobId }, data: { status: "COMPLETED", currentStage: "completed", completedAt: new Date(), iterationsDone: 1, errorMessage: null } })
     })
-
-    const job = await prisma.researchJob.findUnique({
-        where: { id: jobId },
-        select: {
-            plan: true,
-            documents: { include: { source: true } },
-            evidence: { include: { document: true } },
-            sources: true,
-        },
-    })
-
-    if (!job?.plan || !job.documents.length || !job.evidence.length) {
-        await updateResearchPhase(jobId, "RESEARCH_SYNTHESIS", "FAILED", {
-            errorMessage: "Missing plan, documents, or evidence for synthesis",
-        })
-        throw new Error("Insufficient data for synthesis")
-    }
-
-    const synthesizer = createResearchSynthesizer()
-    const citationResolver = createCitationResolver()
-
-    const plan = job.plan as any
-
-    const sourceRefs = await citationResolver.getSourceReferences(jobId)
-
-    await publishProgress({
-        type: "AI_CALL_START",
-        jobId,
-        message: `Writing report from ${job.evidence.length} evidence items…`,
-        timestamp: Date.now(),
-    })
-
-    const report = await synthesizer.synthesize(
-        plan,
-        job.documents as any,
-        job.evidence as any,
-        sourceRefs
-    )
-
-    await publishProgress({
-        type: "AI_CALL_DONE",
-        jobId,
-        message: "Report draft complete",
-        timestamp: Date.now(),
-    })
-
-    const citations = await citationResolver.resolveCitations(job.evidence as any, job.documents as any)
-    await citationResolver.persistCitations(jobId, citations)
-
-    await prisma.researchReport.upsert({
-        where: { jobId },
-        update: {
-            title: report.title,
-            executiveSummary: report.executiveSummary,
-            keyFindings: report.keyFindings as any,
-            detailedAnalysis: report.detailedAnalysis as any,
-            disagreements: report.disagreements as any,
-            limitations: report.limitations,
-            conclusion: report.conclusion,
-            sources: report.sources as any,
-            wordCount: report.wordCount,
-            readingTimeMinutes: report.readingTimeMinutes,
-        },
-        create: {
-            id: report.id,
-            jobId,
-            title: report.title,
-            executiveSummary: report.executiveSummary,
-            keyFindings: report.keyFindings as any,
-            detailedAnalysis: report.detailedAnalysis as any,
-            disagreements: report.disagreements as any,
-            limitations: report.limitations,
-            conclusion: report.conclusion,
-            sources: report.sources as any,
-            wordCount: report.wordCount,
-            readingTimeMinutes: report.readingTimeMinutes,
-        },
-    })
-
-    await prisma.researchJob.update({
-        where: { id: jobId },
-        data: {
-            status: "COMPLETED",
-            completedAt: new Date(),
-            currentStage: "completed",
-        },
-    })
-
-    await updateResearchPhase(jobId, "RESEARCH_SYNTHESIS", "COMPLETED", {
-        summary: `Report generated: ${report.wordCount} words, ${report.keyFindings.length} findings`,
-    })
-
-    await context.phaseDone("RESEARCH_SYNTHESIS", "Research report complete")
+    await context.phaseDone("RESEARCH_SYNTHESIS", "Report, findings and citations persisted")
 }

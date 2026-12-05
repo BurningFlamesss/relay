@@ -1,9 +1,14 @@
+export function clampUnit(value: number): number {
+    if (Number.isNaN(value)) throw new RangeError("Score input must not be NaN")
+    return Math.min(1, Math.max(0, value))
+}
+
 export function norm(value: number, max: number): number {
     if (max === 0) {
         return 0
     }
 
-    return Math.min(1, Math.max(0, value / max))
+    return clampUnit(value / max)
 }
 
 export function sigmoid(x: number, steepness = 0.01): number {
@@ -21,12 +26,12 @@ export function recencyScore(signals: Array<{ publishedAt: Date | null }>): numb
             return 0.3
         }
 
-        const ageDays = (now - signal.publishedAt.getTime()) / 86_400_000
+        const ageDays = Math.max(0, (now - signal.publishedAt.getTime()) / 86_400_000)
 
         return Math.exp(-ageDays / 180)
     })
 
-    return scores.reduce((a, b) => a + b, 0) / scores.length
+    return clampUnit(scores.reduce((a, b) => a + b, 0) / scores.length)
 }
 
 export function trendDirectionScore(direction: string | null): number {
@@ -58,14 +63,14 @@ export function fundingScore(funding: Array<{ date?: string; amount?: number }> 
             continue
         }
 
-        const ageDays = (now - new Date(fund.date).getTime()) / 86_400_000
+        const ageDays = Math.max(0, (now - new Date(fund.date).getTime()) / 86_400_000)
         const recencyWeight = Math.exp(-ageDays / 365)
-        const amountWeight = fund.amount ? Math.min(1, fund.amount / 10_000_000) : 0.5
+        const amountWeight = fund.amount ? clampUnit(fund.amount / 10_000_000) : 0.5
 
         score += recencyWeight * amountWeight
     }
 
-    return Math.min(1, score)
+    return clampUnit(score)
 }
 
 export function round(number: number): number {

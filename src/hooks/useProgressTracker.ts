@@ -3,7 +3,7 @@ import type { ProgressEvent, PhaseType, ScrapingSourceType } from '#/core/types'
 
 export interface OperationLog {
   id: string
-  type: ProgressEvent['type'] | 'SNAPSHOT'
+  type: ProgressEvent['type'] | 'SNAPSHOT' | 'CANCELLED'
   timestamp: number
   message: string
   source?: ScrapingSourceType
@@ -26,6 +26,7 @@ export interface ProgressState {
   operations: OperationLog[]
   phases: [PhaseType, PhaseProgress][]
   currentPhase: PhaseType | null
+  status: string | null
   signalCount: number
   iteration: number
   isComplete: boolean
@@ -33,6 +34,8 @@ export interface ProgressState {
   startedAt: number | null
   lastEventAt: number | null
   connected: boolean
+  isCancelled: boolean
+  connectionError: string | null
 }
 
 const STORAGE_KEY_PREFIX = 'relay-progress-'
@@ -41,6 +44,7 @@ const INITIAL_STATE: ProgressState = {
   operations: [],
   phases: [],
   currentPhase: null,
+  status: null,
   signalCount: 0,
   iteration: 0,
   isComplete: false,
@@ -48,6 +52,8 @@ const INITIAL_STATE: ProgressState = {
   startedAt: null,
   lastEventAt: null,
   connected: false,
+  isCancelled: false,
+  connectionError: null,
 }
 
 export interface UseProgressTrackerOptions {
@@ -55,6 +61,7 @@ export interface UseProgressTrackerOptions {
   streamUrl?: string
   onComplete?: () => void
   onError?: (error: string) => void
+  onCancelled?: () => void
   /** Maximum number of operations retained (default 200). */
   maxOperations?: number
   /** Persist progress so it survives reloads/navigation (default true). */
@@ -69,6 +76,7 @@ export function useProgressTracker(
   const persist = options?.persist ?? true
 
   const [state, setState] = useState<ProgressState>(INITIAL_STATE)
+  const [connectionAttempt, setConnectionAttempt] = useState(0)
 
   const esRef = useRef<EventSource | null>(null)
   const operationsRef = useRef<OperationLog[]>([])
@@ -77,9 +85,8 @@ export function useProgressTracker(
   const optionsRef = useRef(options)
   optionsRef.current = options
 
-  const store = typeof window !== 'undefined'
-    ? (persist ? window.localStorage : window.sessionStorage)
-    : null
+  let store: Storage | null = null
+  try { store = typeof window !== 'undefined' && persist ? window.sessionStorage : null } catch { /* storage disabled */ }
 
   // Load persisted state whenever the job changes
   useEffect(() => {
@@ -92,23 +99,26 @@ export function useProgressTracker(
     if (!jobId || !store) return
 
     const storageKey = STORAGE_KEY_PREFIX + jobId
-    const savedState = store.getItem(storageKey)
-    if (!savedState) return
-
     try {
+      const savedState = store.getItem(storageKey)
+      if (!savedState) return
       const parsed = JSON.parse(savedState) as Partial<ProgressState>
-      operationsRef.current = parsed.operations ?? []
+      operationsRef.current = (parsed.operations ?? []).filter(operation => operation.type !== 'SNAPSHOT')
       phasesRef.current = new Map(parsed.phases ?? [])
       maxSignalRef.current = parsed.signalCount ?? 0
 
       setState({
-        operations: parsed.operations ?? [],
+        operations: operationsRef.current,
         phases: parsed.phases ?? [],
         currentPhase: parsed.currentPhase ?? null,
+        status: null,
         signalCount: parsed.signalCount ?? 0,
         iteration: parsed.iteration ?? 0,
-        isComplete: parsed.isComplete ?? false,
-        hasError: parsed.hasError ?? false,
+        // Cached progress is display-only. Always reconnect for authoritative state.
+        isComplete: false,
+        hasError: false,
+        isCancelled: false,
+        connectionError: null,
         startedAt: parsed.startedAt ?? null,
         lastEventAt: parsed.lastEventAt ?? null,
         connected: false,
@@ -132,8 +142,8 @@ export function useProgressTracker(
   }, [jobId, store, state, maxOperations])
 
   const handleProgressEvent = useCallback((raw: Record<string, unknown>) => {
-    const type = (raw.type as ProgressEvent['type']) ?? 'SNAPSHOT'
-    const timestamp = (raw.timestamp as number) ?? Date.now()
+    const type = typeof raw.type === 'string' ? raw.type as OperationLog['type'] : 'SNAPSHOT'
+    const timestamp = typeof raw.timestamp === 'number' ? raw.timestamp : Date.now()
     const message =
       (raw.message as string) ||
       getDefaultMessage(type, raw)
@@ -144,14 +154,14 @@ export function useProgressTracker(
       timestamp,
       message,
       source: raw.source as ScrapingSourceType | undefined,
-      url: (raw.url as string) ?? extractUrl(raw.metadata),
+      url: typeof raw.url === 'string' ? raw.url : extractUrl(raw.metadata),
       error: raw.error as string | undefined,
       duration: raw.duration as number | undefined,
       signalCount: raw.signalCount as number | undefined,
       metadata: raw.metadata as Record<string, unknown> | undefined,
     }
 
-    operationsRef.current = [operation, ...operationsRef.current].slice(0, maxOperations)
+    if (type !== 'SNAPSHOT') operationsRef.current = [operation, ...operationsRef.current].slice(0, maxOperations)
 
     // Update phase map from explicit PHASE_* events
     const phase = raw.phase as PhaseType | undefined
@@ -172,9 +182,6 @@ export function useProgressTracker(
           completedAt: timestamp,
           message,
         })
-        if (phasesRef.current.get(phase)?.status === 'failed') {
-          // no-op: completed wins if it arrives after start
-        }
       } else {
         phasesRef.current.set(phase, {
           phase,
@@ -186,6 +193,18 @@ export function useProgressTracker(
       }
     }
 
+    if (raw.type === 'SNAPSHOT' && raw.phaseState && typeof raw.phaseState === 'object') {
+      phasesRef.current.clear()
+      for (const [name, checkpoint] of Object.entries(raw.phaseState)) {
+        if (!checkpoint || typeof checkpoint !== 'object') continue
+        const saved = checkpoint as { status?: string; summary?: string }
+        if (!['RUNNING', 'COMPLETED', 'FAILED'].includes(saved.status ?? '')) continue
+        const savedPhase = name as PhaseType
+        phasesRef.current.set(savedPhase, { phase: savedPhase, status: saved.status!.toLowerCase() as PhaseProgress['status'], message: saved.summary })
+      }
+    }
+    const terminalStatus = getTerminalStatus(raw)
+
     // Signal/source counts are published cumulatively - track the max seen.
     if (typeof raw.signalCount === 'number' && raw.signalCount > maxSignalRef.current) {
       maxSignalRef.current = raw.signalCount
@@ -194,31 +213,38 @@ export function useProgressTracker(
     setState(prev => ({
       operations: operationsRef.current,
       phases: Array.from(phasesRef.current.entries()),
-      currentPhase: phase ?? prev.currentPhase,
+      currentPhase: type === 'SNAPSHOT' ? phase ?? null : phase ?? prev.currentPhase,
+      status: typeof raw.status === 'string' ? raw.status : type === 'PHASE_START' ? 'RUNNING' : prev.status,
       signalCount: maxSignalRef.current,
-      iteration: (raw.iterationsDone as number) ?? prev.iteration,
-      isComplete: type === 'DONE' || raw.stage === 'completed',
-      hasError: type === 'FATAL' || raw.stage === 'failed' || prev.hasError,
+      iteration: typeof raw.iterationsDone === 'number' ? raw.iterationsDone : prev.iteration,
+      isComplete: terminalStatus === 'COMPLETED',
+      hasError: terminalStatus === 'FAILED',
+      isCancelled: terminalStatus === 'CANCELLED',
+      connectionError: null,
       startedAt: prev.startedAt ?? timestamp,
       lastEventAt: timestamp,
-      connected: true,
+      connected: !terminalStatus,
     }))
 
-    if (type === 'DONE' || raw.stage === 'completed') {
-      optionsRef.current?.onComplete?.()
-    }
-    if (type === 'FATAL' || raw.stage === 'failed') {
-      optionsRef.current?.onError?.((raw.error as string) || 'Unknown error')
-    }
+    if (terminalStatus === 'COMPLETED') optionsRef.current?.onComplete?.()
+    if (terminalStatus === 'FAILED') optionsRef.current?.onError?.((raw.error as string) || 'Research failed')
+    if (terminalStatus === 'CANCELLED') optionsRef.current?.onCancelled?.()
   }, [maxOperations])
 
   // Connect to the SSE stream
   useEffect(() => {
-    if (!jobId || state.isComplete) return
+    if (!jobId) return
 
     let retryCount = 0
     const maxRetries = 8
     let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
+      esRef.current?.close()
+      esRef.current = null
+    }
 
     const streamUrl = options?.streamUrl ?? `/api/stream/${jobId}`
 
@@ -230,20 +256,22 @@ export function useProgressTracker(
       esRef.current = es
 
       es.onopen = () => {
-        setState(prev => (prev.connected ? prev : { ...prev, connected: true }))
+        if (!cancelled && esRef.current === es) setState(prev => ({ ...prev, connected: true, connectionError: null }))
       }
 
       es.onmessage = (e) => {
+        if (cancelled || esRef.current !== es) return
         try {
           const parsed = JSON.parse(e.data) as Record<string, unknown>
+          if (getTerminalStatus(parsed)) stop()
           handleProgressEvent(parsed)
-          retryCount = 0
         } catch (err) {
           console.error('Failed to parse SSE:', err)
         }
       }
 
       es.onerror = () => {
+        if (cancelled || esRef.current !== es) return
         es.close()
         esRef.current = null
         setState(prev => ({ ...prev, connected: false }))
@@ -251,25 +279,21 @@ export function useProgressTracker(
         if (retryCount < maxRetries) {
           retryCount++
           const delay = Math.min(1000 * Math.pow(2, retryCount - 1), 15000)
-          setTimeout(connectSSE, delay)
+          retryTimer = setTimeout(connectSSE, delay)
+        } else {
+          setState(prev => ({ ...prev, connectionError: 'Live updates disconnected. Retry to recover the saved job status.' }))
         }
       }
     }
 
     connectSSE()
 
-    return () => {
-      cancelled = true
-      esRef.current?.close()
-      esRef.current = null
-    }
-    // Re-run when the job changes or when the job completes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, state.isComplete, options?.streamUrl])
+    return stop
+  }, [jobId, options?.streamUrl, handleProgressEvent, connectionAttempt])
 
   const clearProgress = useCallback(() => {
     if (jobId && store) {
-      store.removeItem(STORAGE_KEY_PREFIX + jobId)
+      try { store.removeItem(STORAGE_KEY_PREFIX + jobId) } catch { /* storage disabled */ }
     }
     operationsRef.current = []
     phasesRef.current = new Map()
@@ -280,7 +304,18 @@ export function useProgressTracker(
   return {
     ...state,
     clearProgress,
+    reconnect: () => setConnectionAttempt(value => value + 1),
   }
+}
+
+export function getTerminalStatus(raw: Record<string, unknown>): 'COMPLETED' | 'FAILED' | 'CANCELLED' | null {
+  const status = String(raw.status ?? '').toUpperCase()
+  if (status === 'COMPLETED' || status === 'FAILED' || status === 'CANCELLED') return status
+  if (status === 'REFUNDED') return 'FAILED'
+  if (raw.type === 'DONE' || raw.stage === 'completed' || raw.stage === 'done') return 'COMPLETED'
+  if (raw.type === 'FATAL' || raw.stage === 'failed' || raw.stage === 'error') return 'FAILED'
+  if (raw.type === 'CANCELLED' || raw.stage === 'cancelled') return 'CANCELLED'
+  return null
 }
 
 function extractUrl(metadata?: unknown): string | undefined {

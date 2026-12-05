@@ -19,7 +19,7 @@ export function createScoringWorker(): Worker {
         }
     )
 
-    worker.on("completed", (job, result: ScoringResult) => console.log(`[SCORING] Done - top: ${result.topScore.toFixed(3)}, threshold met: ${result.meetsThreshold}`))
+    worker.on("completed", (_job, result: ScoringResult) => console.log(`[SCORING] Done - top: ${result.topScore.toFixed(3)}, threshold met: ${result.meetsThreshold}`))
     worker.on("failed", async (job, error) => {
         console.error(`[SCORING] ${job?.id} failed: ${error}`)
 

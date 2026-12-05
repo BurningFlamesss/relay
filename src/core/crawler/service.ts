@@ -1,4 +1,38 @@
 import { serverEnv } from "#/env/server.ts"
+import { decodeEntities, fetchPublicText, publicTargetUrl, validatePublicUrl } from "./public-url.ts"
+import { z } from "zod"
+
+async function readServiceJson(response: Response): Promise<Record<string, unknown>> {
+    if (!response.body) throw new Error("Empty service response")
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let bytes = 0
+    try {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            bytes += value.byteLength
+            if (bytes > 8 * 1024 * 1024) throw new Error("Crawl response exceeds size limit")
+            chunks.push(value)
+        }
+        return z.record(z.string(), z.unknown()).parse(JSON.parse(Buffer.concat(chunks).toString("utf8")))
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+}
+
+export function reconstructAbstract(value: unknown): string {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return ""
+    const words = new Map<number, string>()
+    for (const [word, positions] of Object.entries(value)) {
+        if (!Array.isArray(positions)) throw new Error("Invalid abstract positions")
+        for (const position of positions) {
+            if (!Number.isInteger(position) || position < 0 || position > 100000 || words.has(position)) throw new Error("Invalid abstract offset")
+            words.set(position, word)
+        }
+    }
+    const ordered = [...words.entries()].sort((a, b) => a[0] - b[0])
+    if (ordered.some(([position], index) => position !== index)) throw new Error("Sparse abstract positions")
+    return ordered.map(([, word]) => word).join(" ")
+}
 
 // Many public sources (Reddit, Medium, GitHub, …) reject bot-style user agents,
 // so RSS/API requests advertise a normal browser UA.
@@ -21,6 +55,7 @@ export interface CrawlOptions {
     sourceType?: "WEB" | "RSS" | "API"
     apiParams?: Record<string, string>
     rssSelector?: string
+    assertActive?: () => Promise<void>
 }
 
 export interface CrawlResult {
@@ -95,10 +130,16 @@ export class CrawlerService {
     }
 
     async crawlUrl(url: string, options: CrawlOptions = {}): Promise<CrawlResult> {
+        await validatePublicUrl(url, options.blockedDomains)
+        // This only validates the initial target. Browser subrequests/redirects and
+        // DNS inside Crawl4AI require a restricted service egress policy.
         const payload = this.buildCrawlPayload(url, options)
-        const response = await this.fetchWithRetry(payload)
-        const data = await response.json()
-        return this.normalizeResult(data, url)
+        const data = await this.fetchWithRetry(payload, "crawl", options.assertActive)
+        const item = Array.isArray(data.results) ? data.results[0] : data
+        if (!item || typeof item !== "object") throw new Error("Crawl4AI returned no results")
+        const result = this.normalizeResult(z.record(z.string(), z.unknown()).parse(item), url)
+        await validatePublicUrl(result.url, options.blockedDomains)
+        return result
     }
 
     /**
@@ -180,6 +221,7 @@ export class CrawlerService {
         try {
             const response = await fetch(`${this.baseUrl}/search`, {
                 method: "POST",
+                redirect: "error",
                 headers: this.getHeaders(),
                 body: JSON.stringify({
                     query,
@@ -199,15 +241,14 @@ export class CrawlerService {
                 )
             }
 
-            const data = await response.json()
-            
-            if (Array.isArray(data.results)) {
-                return data.results.map((result: Record<string, unknown>) =>
-                    this.normalizeResult(result, result.url as string ?? "")
-                )
-            }
-
-            return []
+            const data = await readServiceJson(response)
+            if (!Array.isArray(data.results) || !data.results.length) throw new Error("Search returned no results")
+            const results = data.results.slice(0, maxResults).map(result => {
+                const item = z.record(z.string(), z.unknown()).parse(result)
+                return this.normalizeResult(item, typeof item.url === "string" ? item.url : "")
+            })
+            for (const result of results) await validatePublicUrl(result.url)
+            return results
         } catch (error) {
             // If /search endpoint doesn't exist, throw to trigger fallback
             throw error
@@ -323,12 +364,19 @@ export class CrawlerService {
     async crawlUrls(urls: string[], options: CrawlOptions = {}): Promise<CrawlResult[]> {
         const results: CrawlResult[] = []
         const concurrency = options.concurrency ?? 3
+        let stopped: { error: unknown } | undefined
+        const assertActive = options.assertActive && (async () => {
+            if (stopped) throw stopped.error
+            try { await options.assertActive?.() }
+            catch (error) { stopped = { error }; throw error }
+        })
 
         for (let i = 0; i < urls.length; i += concurrency) {
             const batch = urls.slice(i, i + concurrency)
             const batchResults = await Promise.allSettled(
-                batch.map(url => this.crawlUrl(url, options))
+                batch.map(url => this.crawlUrl(url, { ...options, assertActive }))
             )
+            if (stopped) throw stopped.error
 
             for (const result of batchResults) {
                 if (result.status === "fulfilled") {
@@ -350,22 +398,16 @@ export class CrawlerService {
 
     async crawlRss(url: string, options: CrawlOptions = {}): Promise<CrawlResult[]> {
         console.log(`[CRAWLER] Fetching RSS feed: ${url}`)
-        
+        await options.assertActive?.()
         try {
-            const response = await fetch(url, {
-                headers: {
-                    "User-Agent": BROWSER_UA,
-                    "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
-                },
-                signal: AbortSignal.timeout(options.timeoutMs ?? 30000)
+            const xmlText = await fetchPublicText(url, {
+                headers: { "User-Agent": BROWSER_UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml" },
+                timeoutMs: options.timeoutMs, excludedDomains: options.blockedDomains,
             })
-
-            if (!response.ok) {
-                throw new Error(`RSS fetch failed: ${response.status}`)
-            }
-
-            const xmlText = await response.text()
-            const items = this.parseRssFeed(xmlText, url)
+            const items = this.parseRssFeed(xmlText, url).filter(item => {
+                try { publicTargetUrl(item.link, options.blockedDomains); return Boolean(item.content.trim()) } catch { return false }
+            }).slice(0, options.maxPages ?? 50)
+            if (!items.length) throw new Error("RSS source returned no non-empty public documents")
             
             return items.map(item => ({
                 url: item.link,
@@ -424,16 +466,16 @@ export class CrawlerService {
 
         try {
             // Simple regex-based RSS parsing (for Atom/RSS 2.0)
-            const itemRegex = /<item>([\s\S]*?)<\/item>/g
+            const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi
             let match
 
             while ((match = itemRegex.exec(xmlText)) !== null) {
                 const itemXml = match[1]
                 
                 const getTag = (tag: string) => {
-                    const regex = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i')
+                    const regex = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i')
                     const m = itemXml.match(regex)
-                    return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : ""
+                    return m ? decodeEntities(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).trim() : ""
                 }
 
                 const title = getTag("title")
@@ -452,19 +494,20 @@ export class CrawlerService {
 
             // Also try Atom format
             if (items.length === 0) {
-                const entryRegex = /<entry>([\s\S]*?)<\/entry>/g
+                const entryRegex = /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi
                 while ((match = entryRegex.exec(xmlText)) !== null) {
                     const entryXml = match[1]
                     
                     const getTag = (tag: string) => {
-                        const regex = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, 'i')
+                        const regex = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i')
                         const m = entryXml.match(regex)
-                        return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() : ""
+                        return m ? decodeEntities(m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).trim() : ""
                     }
 
                     const title = getTag("title")
-                    const linkMatch = entryXml.match(/<link[^>]*href=["']([^"']+)["'][^>]*>/i)
-                    const link = linkMatch ? linkMatch[1] : ""
+                    const linkTag = [...entryXml.matchAll(/<link\b[^>]*>/gi)].map(match => match[0]).find(tag => !/rel=/.test(tag) || /rel=["']alternate["']/.test(tag)) ?? ""
+                    const linkMatch = linkTag.match(/href=["']([^"']+)["']/i)
+                    const link = linkMatch ? decodeEntities(linkMatch[1]) : ""
                     const description = getTag("summary") || getTag("content")
                     const content = getTag("content") || description
                     const pubDate = getTag("updated") || getTag("published")
@@ -487,24 +530,22 @@ export class CrawlerService {
     async crawlApi(url: string, options: CrawlOptions = {}): Promise<CrawlResult[]> {
         console.log(`[CRAWLER] Fetching API: ${url}`)
         
-        const params = new URLSearchParams(options.apiParams ?? {})
-        const fullUrl = `${url}?${params.toString()}`
-
+        const fullUrl = new URL(url)
+        for (const [key, value] of Object.entries(options.apiParams ?? {})) fullUrl.searchParams.set(key, value)
+        for (const key of ["rows", "per-page", "per_page", "hitsPerPage", "pagesize", "limit"]) {
+            const value = fullUrl.searchParams.get(key)
+            if (value && options.maxPages) fullUrl.searchParams.set(key, String(Math.min(Number(value), options.maxPages)))
+        }
+        await options.assertActive?.()
         try {
-            const response = await fetch(fullUrl, {
-                headers: {
-                    "User-Agent": BROWSER_UA,
-                    "Accept": "application/json, application/vnd.github+json"
-                },
-                signal: AbortSignal.timeout(options.timeoutMs ?? 30000)
-            })
-
-            if (!response.ok) {
-                throw new Error(`API fetch failed: ${response.status}`)
-            }
-
-            const data = await response.json()
-            const items = this.parseApiResponse(data, url)
+            const data: unknown = JSON.parse(await fetchPublicText(fullUrl.href, {
+                headers: { "User-Agent": BROWSER_UA, Accept: "application/json, application/vnd.github+json" },
+                timeoutMs: options.timeoutMs, excludedDomains: options.blockedDomains,
+            }))
+            const items = this.parseApiResponse(data, url).filter(item => {
+                try { publicTargetUrl(item.url, options.blockedDomains); return Boolean(item.text.trim()) } catch { return false }
+            }).slice(0, options.maxPages ?? 50)
+            if (!items.length) throw new Error("API source returned no non-empty public documents")
             
             return items.map(item => ({
                 url: item.url,
@@ -565,20 +606,20 @@ export class CrawlerService {
             }
             // Handle Crossref API
             else if (sourceUrl.includes("crossref.org")) {
-                const works = (data as { items?: unknown[] })?.items ?? []
+                const works = (data as { message?: { items?: unknown[] } })?.message?.items ?? []
                 for (const work of works.slice(0, 50)) {
                     const w = work as Record<string, unknown>
                     const publishedPrint = w["published-print"] as Record<string, unknown> | undefined
                     const created = w.created as Record<string, unknown> | undefined
-                    const dateParts = (publishedPrint?.["date-parts"] ?? created?.["date-parts"]) as string[][] | undefined
+                    const dateParts = (publishedPrint?.["date-parts"] ?? created?.["date-parts"]) as number[][] | undefined
                     
                     items.push({
-                        title: (w.title as string[])?.join(" ") ?? "",
-                        url: w.DOI ? `https://doi.org/${w.DOI}` : (w.URL as string) ?? "",
-                        description: (w.abstract as string) ?? (w["container-title"] as string[])?.join(" ") ?? "",
-                        text: (w.abstract as string) ?? "",
-                        publishedAt: dateParts?.[0]?.join("-") ?? "",
-                        author: (w.author as Array<{ given: string; family: string }>)?.map(a => `${a.given} ${a.family}`).join(", ") ?? "",
+                        title: (w.title as string[] | undefined)?.join(" ") ?? "",
+                        url: w.DOI ? `https://doi.org/${w.DOI}` : (w.URL as string | undefined) ?? "",
+                        description: (w.abstract as string | undefined) ?? (w["container-title"] as string[] | undefined)?.join(" ") ?? "",
+                        text: (w.abstract as string | undefined) ?? "",
+                        publishedAt: dateParts?.[0]?.length === 3 ? dateParts[0].join("-") : "",
+                        author: (w.author as Array<{ given: string; family: string }> | undefined)?.map(a => `${a.given} ${a.family}`).join(", ") ?? "",
                         metadata: { doi: w.DOI, type: w.type, journal: w["container-title"] }
                     })
                 }
@@ -589,12 +630,12 @@ export class CrawlerService {
                 for (const work of works.slice(0, 50)) {
                     const w = work as Record<string, unknown>
                     items.push({
-                        title: w.title as string ?? "",
-                        url: w.id as string ?? "",
-                        description: w.abstract as string ?? "",
-                        text: w.abstract as string ?? "",
-                        publishedAt: w.publication_year ? `${w.publication_year}-01-01` : "",
-                        author: (w.authorships as Array<{ author: { display_name: string } }>)?.map(a => a.author.display_name).join(", ") ?? "",
+                        title: w.title as string | undefined ?? "",
+                        url: w.id as string | undefined ?? "",
+                        description: reconstructAbstract(w.abstract_inverted_index),
+                        text: reconstructAbstract(w.abstract_inverted_index),
+                        publishedAt: typeof w.publication_date === "string" ? w.publication_date : "",
+                        author: (w.authorships as Array<{ author: { display_name: string } }> | undefined)?.map(a => a.author.display_name).join(", ") ?? "",
                         metadata: { doi: w.doi, cited_by_count: w.cited_by_count, type: w.type }
                     })
                 }
@@ -605,12 +646,12 @@ export class CrawlerService {
                 for (const paper of papers.slice(0, 50)) {
                     const p = paper as Record<string, unknown>
                     items.push({
-                        title: p.title as string ?? "",
-                        url: p.url as string ?? `https://www.semanticscholar.org/paper/${p.paperId}`,
-                        description: p.abstract as string ?? "",
-                        text: p.abstract as string ?? "",
-                        publishedAt: p.year ? `${p.year}-01-01` : "",
-                        author: (p.authors as Array<{ name: string }>)?.map(a => a.name).join(", ") ?? "",
+                        title: p.title as string | undefined ?? "",
+                        url: p.url as string | undefined ?? `https://www.semanticscholar.org/paper/${p.paperId}`,
+                        description: p.abstract as string | undefined ?? "",
+                        text: p.abstract as string | undefined ?? "",
+                        publishedAt: typeof p.publicationDate === "string" ? p.publicationDate : "",
+                        author: (p.authors as Array<{ name: string }> | undefined)?.map(a => a.name).join(", ") ?? "",
                         metadata: { paperId: p.paperId, citationCount: p.citationCount, venue: p.venue }
                     })
                 }
@@ -619,14 +660,14 @@ export class CrawlerService {
             else if (sourceUrl.includes("hn.algolia.com")) {
                 const hits = ((data as { hits?: unknown[] })?.hits ?? []) as Array<Record<string, unknown>>
                 for (const h of hits.slice(0, 50)) {
-                    const text = (h.story_text as string) ?? (h.comment_text as string) ?? (h.title as string) ?? ""
+                    const text = (h.story_text as string | undefined) ?? (h.comment_text as string | undefined) ?? (h.title as string | undefined) ?? ""
                     items.push({
-                        title: (h.title as string) ?? (h.story_title as string) ?? "",
-                        url: (h.url as string) ?? (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : ""),
+                        title: (h.title as string | undefined) ?? (h.story_title as string | undefined) ?? "",
+                        url: (h.url as string | undefined) ?? (h.objectID ? `https://news.ycombinator.com/item?id=${h.objectID}` : ""),
                         description: text.slice(0, 500),
                         text,
-                        publishedAt: (h.created_at as string) ?? "",
-                        author: (h.author as string) ?? "",
+                        publishedAt: (h.created_at as string | undefined) ?? "",
+                        author: (h.author as string | undefined) ?? "",
                         metadata: { points: h.points, numComments: h.num_comments, objectID: h.objectID },
                     })
                 }
@@ -635,11 +676,11 @@ export class CrawlerService {
             else if (sourceUrl.includes("stackexchange.com")) {
                 const list = ((data as { items?: unknown[] })?.items ?? []) as Array<Record<string, unknown>>
                 for (const it of list.slice(0, 50)) {
-                    const body = (it.body_markdown as string) ?? (it.body as string) ?? ""
+                    const body = (it.body_markdown as string | undefined) ?? (it.body as string | undefined) ?? ""
                     const owner = it.owner as { display_name?: string } | undefined
                     items.push({
-                        title: (it.title as string) ?? "",
-                        url: (it.link as string) ?? "",
+                        title: (it.title as string | undefined) ?? "",
+                        url: (it.link as string | undefined) ?? "",
                         description: body.slice(0, 500),
                         text: body,
                         publishedAt: it.creation_date
@@ -654,14 +695,14 @@ export class CrawlerService {
             else if (sourceUrl.includes("api.github.com")) {
                 const list = ((data as { items?: unknown[] })?.items ?? []) as Array<Record<string, unknown>>
                 for (const it of list.slice(0, 50)) {
-                    const body = (it.body as string) ?? ""
+                    const body = (it.body as string | undefined) ?? ""
                     const user = it.user as { login?: string } | undefined
                     items.push({
-                        title: (it.title as string) ?? "",
-                        url: (it.html_url as string) ?? "",
+                        title: (it.title as string | undefined) ?? "",
+                        url: (it.html_url as string | undefined) ?? "",
                         description: body.slice(0, 500),
                         text: body,
-                        publishedAt: (it.created_at as string) ?? "",
+                        publishedAt: (it.created_at as string | undefined) ?? "",
                         author: user?.login ?? "",
                         metadata: { state: it.state, comments: it.comments, repository: it.repository_url },
                     })
@@ -690,6 +731,7 @@ export class CrawlerService {
     }
 
     async crawlSite(url: string, options: DeepCrawlOptions): Promise<CrawlResult[]> {
+        await validatePublicUrl(url, options.blockedDomains)
         const payload = {
             ...this.buildCrawlPayload(url, options),
             crawl: {
@@ -700,8 +742,7 @@ export class CrawlerService {
             },
         }
 
-        const response = await this.fetchWithRetry(payload, "crawl")
-        const data = await response.json()
+        const data = await this.fetchWithRetry(payload, "crawl", options.assertActive)
 
         if (!Array.isArray(data.results)) {
             throw new Crawl4AIError(
@@ -713,27 +754,26 @@ export class CrawlerService {
             )
         }
 
-        return data.results.map((result: Record<string, unknown>) =>
-            this.normalizeResult(result, result.url as string)
-        )
+        const results = data.results.slice(0, options.maxPages).map(result => {
+            const item = z.record(z.string(), z.unknown()).parse(result)
+            return this.normalizeResult(item, url)
+        })
+        for (const result of results) await validatePublicUrl(result.url, options.blockedDomains)
+        if (!results.length) throw new Error("Crawl4AI returned no results")
+        return results
     }
 
     async checkHealth(): Promise<{ healthy: boolean; version?: string; error?: string }> {
         try {
-            const controller = new AbortController()
-            const timeoutId = setTimeout(() => controller.abort(), 5000)
-
             const response = await fetch(`${this.baseUrl}/health`, {
                 method: "GET",
                 headers: this.getHeaders(),
-                signal: controller.signal,
+                signal: AbortSignal.timeout(5000), redirect: "error",
             })
 
-            clearTimeout(timeoutId)
-
             if (response.ok) {
-                const data = await response.json()
-                return { healthy: true, version: data.version }
+                const data = await readServiceJson(response)
+                return { healthy: true, version: typeof data.version === "string" ? data.version : undefined }
             }
 
             return { healthy: false, error: `Health check failed: ${response.status}` }
@@ -772,45 +812,45 @@ export class CrawlerService {
         }
     }
 
-    private async fetchWithRetry(payload: Record<string, unknown>, endpoint = "crawl", attempt = 1): Promise<Response> {
+    private async fetchWithRetry(payload: Record<string, unknown>, endpoint = "crawl", assertActive?: () => Promise<void>): Promise<Record<string, unknown>> {
         const maxAttempts = 3
         const baseDelay = 2000
+        let delay = 0
 
-        for (let i = attempt; i <= maxAttempts; i++) {
+        for (let i = 1; i <= maxAttempts; i++) {
+            // Guard failures are not transport failures and must escape unchanged.
+            await this.sleep(delay, assertActive)
+            const controller = new AbortController()
+            const timeoutId = setTimeout(() => controller.abort(), this.defaultTimeout)
             try {
-                const controller = new AbortController()
-                const timeoutId = setTimeout(() => controller.abort(), this.defaultTimeout)
-
                 const response = await fetch(`${this.baseUrl}/${endpoint}`, {
                     method: "POST",
+                    redirect: "error",
                     headers: this.getHeaders(),
                     body: JSON.stringify(payload),
                     signal: controller.signal,
                 })
 
-                clearTimeout(timeoutId)
-
                 if (response.status === 429) {
-                    const retryAfter = response.headers.get("Retry-After")
-                    const delay = retryAfter ? parseInt(retryAfter) * 1000 : baseDelay * Math.pow(2, i - 1)
-                    console.warn(`[CRAWLER] Rate limited, waiting ${delay}ms before retry ${i}/${maxAttempts}`)
-                    await this.sleep(delay)
+                    await response.body?.cancel()
+                    delay = this.retryDelay(response.headers.get("Retry-After"), baseDelay * Math.pow(2, i - 1))
+                    if (i < maxAttempts) console.warn(`[CRAWLER] Rate limited, waiting ${delay}ms before retry ${i}/${maxAttempts}`)
                     continue
                 }
 
                 if (response.status >= 500) {
                     if (i < maxAttempts) {
-                        const delay = baseDelay * Math.pow(2, i - 1)
+                        await response.body?.cancel()
+                        delay = baseDelay * Math.pow(2, i - 1)
                         console.warn(`[CRAWLER] Server error ${response.status}, retry ${i}/${maxAttempts} in ${delay}ms`)
-                        await this.sleep(delay)
                         continue
                     }
                 }
 
                 if (!response.ok) {
-                    const errorText = await response.text()
+                    await response.body?.cancel()
                     throw new Crawl4AIError(
-                        `Crawl4AI error: ${response.status} - ${errorText}`,
+                        `Crawl4AI error: HTTP ${response.status}`,
                         "API_ERROR",
                         response.status,
                         response.status >= 500 || response.status === 429,
@@ -818,7 +858,7 @@ export class CrawlerService {
                     )
                 }
 
-                return response
+                return await readServiceJson(response)
             } catch (error) {
                 if (error instanceof Crawl4AIError) throw error
 
@@ -833,20 +873,19 @@ export class CrawlerService {
                 }
 
                 if (i < maxAttempts) {
-                    const delay = baseDelay * Math.pow(2, i - 1)
-                    console.warn(`[CRAWLER] Network error, retry ${i}/${maxAttempts} in ${delay}ms: ${error}`)
-                    await this.sleep(delay)
+                    delay = baseDelay * Math.pow(2, i - 1)
+                    console.warn(`[CRAWLER] Network error, retry ${i}/${maxAttempts} in ${delay}ms`)
                     continue
                 }
 
                 throw new Crawl4AIError(
-                    `Network error: ${error}`,
+                    "Crawler network error",
                     "NETWORK_ERROR",
                     undefined,
                     true,
                     payload.url as string
                 )
-            }
+            } finally { clearTimeout(timeoutId); controller.abort() }
         }
 
         throw new Crawl4AIError(
@@ -859,15 +898,16 @@ export class CrawlerService {
     }
 
     private normalizeResult(data: Record<string, unknown>, originalUrl: string): CrawlResult {
-        const success = data.success === true || data.status_code === 200
+        const structuredMarkdown = data.markdown && typeof data.markdown === "object" ? z.object({ raw_markdown: z.string().optional(), fit_markdown: z.string().optional() }).parse(data.markdown) : undefined
+        const markdown = typeof data.markdown === "string" ? data.markdown : structuredMarkdown?.raw_markdown || structuredMarkdown?.fit_markdown
+        const text = typeof data.text === "string" ? data.text : undefined
+        const success = data.success !== false && (data.success === true || data.status_code === 200) && Boolean((markdown ?? text ?? "").trim())
 
         const url = data.url as string | undefined
         const statusCode = data.status_code as number | undefined
         const title = data.title as string | undefined
         const description = data.description as string | undefined
-        const markdown = data.markdown as string | undefined
         const html = data.html as string | undefined
-        const text = data.text as string | undefined
         const headings = data.headings as Array<{ level: number; text: string }> | undefined
         const links = data.links as Array<{ url: string; text: string; internal: boolean }> | undefined
         const media = data.media as Array<{ url: string; type: string; alt?: string }> | undefined
@@ -900,8 +940,22 @@ export class CrawlerService {
         }
     }
 
-    private sleep(ms: number): Promise<void> {
-        return new Promise(resolve => setTimeout(resolve, ms))
+    private retryDelay(retryAfter: string | null, fallback: number): number {
+        const value = retryAfter?.trim() ?? ""
+        if (/^\d+$/.test(value)) return Math.min(Number(value), 10) * 1000
+        const date = /^[A-Za-z]{3,9}, /.test(value) ? Date.parse(value) : NaN
+        return Number.isFinite(date) ? Math.min(10000, Math.max(0, date - Date.now())) : fallback
+    }
+
+    private async sleep(ms: number, assertActive?: () => Promise<void>): Promise<void> {
+        let remaining = Number.isFinite(ms) ? Math.min(10000, Math.max(0, ms)) : 2000
+        await assertActive?.()
+        while (remaining > 0) {
+            const chunk = Math.min(remaining, 1000)
+            await new Promise(resolve => setTimeout(resolve, chunk))
+            remaining -= chunk
+            await assertActive?.()
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { startResearchFn, getResearchJobFn, getResearchReportFn, getResearchSourcesFn, getResearchEvidenceFn, getUserResearchJobsFn } from '#/server/functions/research.tsx'
+import { startResearchFn, estimateResearchFn, cancelResearchFn, getResearchJobFn, getResearchReportFn, getResearchSourcesFn, getResearchEvidenceFn, getUserResearchJobsFn } from '#/server/functions/research.tsx'
+import { FINANCIAL_LIMITATION } from '#/schema/research'
 import { useProgressTracker } from '#/hooks/useProgressTracker'
 import { ProgressTracker } from '#/components/ProgressTracker'
 
@@ -13,50 +14,34 @@ export const Route = createFileRoute('/research/')({
   component: ResearchPage,
 })
 
-type ResearchStage = 
-  | 'idle'
-  | 'planning'
-  | 'discovering'
-  | 'crawling'
-  | 'extracting'
-  | 'analyzing'
-  | 'synthesizing'
-  | 'completed'
-  | 'error'
-
-interface ResearchJob {
-  id: string
-  question: string
-  depth: string
-  status: string
-  currentStage?: string
-  iterationsDone: number
-  createdAt: string
-  completedAt?: string
-  plan?: any
-  sources?: any[]
-  documents?: any[]
-  evidence?: any[]
-  findings?: any[]
-  report?: any
-}
-
-// Storage key for persisting active research
+type ResearchStage = 'idle' | 'planning' | 'completed' | 'error' | 'cancelled'
+type ResearchJob = Awaited<ReturnType<typeof getResearchJobFn>>
+type HistoryJob = Awaited<ReturnType<typeof getUserResearchJobsFn>>[number]
 const ACTIVE_RESEARCH_KEY = 'relay-active-research'
+const isActiveJob = (status: string) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(status)
 
-// A job is "active" unless it has reached a terminal status.
-const INACTIVE_STATUSES = ['COMPLETED', 'FAILED', 'CANCELLED']
-const isActiveJob = (status: unknown): boolean =>
-  typeof status === 'string' && !INACTIVE_STATUSES.includes(status)
-
-interface PersistedResearch {
-  jobId: string
-  question: string
-  stage: ResearchStage
-  startedAt: number
+const ATTRIBUTION_LABEL: Record<string, string> = {
+  FIRST_HAND_REPORT: 'first-hand report',
+  THIRD_PARTY_ESTIMATE: 'third-party estimate',
+  MIXED: 'mixed origins',
 }
 
-function ResearchPage() {
+// Provenance is stored per document; a source is shown with the query that produced
+// its first usable page, which is what the collection budget actually spent.
+function provenanceOf(documents: any[] | undefined, sourceId: string) {
+  for (const doc of documents ?? []) if (doc.sourceId === sourceId && doc.metadata?.provenance) return doc.metadata.provenance
+  return null
+}
+
+function flagRow(row: any) {
+  if (row.wasCited) return 'cited'
+  if (row.wasEvidenceBearing) return 'evidence, not cited'
+  if (row.wasCollected) return 'collected, no evidence'
+  if (row.wasSearched) return 'searched, nothing usable'
+  return null
+}
+
+export function ResearchPage() {
   const [stage, setStage] = useState<ResearchStage>('idle')
   const [jobId, setJobId] = useState<string | null>(null)
   const [job, setJob] = useState<ResearchJob | null>(null)
@@ -64,182 +49,133 @@ function ResearchPage() {
   const [sources, setSources] = useState<any[]>([])
   const [evidence, setEvidence] = useState<any[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [history, setHistory] = useState<ResearchJob[]>([])
-  const [activeTab, setActiveTab] = useState<'report' | 'sources' | 'evidence' | 'history' | 'progress'>('progress')
+  const [resultError, setResultError] = useState<string | null>(null)
+  const [history, setHistory] = useState<HistoryJob[]>([])
+  const [activeTab, setActiveTab] = useState<'report' | 'sources' | 'evidence' | 'history' | 'progress'>('history')
   const [question, setQuestion] = useState('')
-  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [depth, setDepth] = useState<'QUICK' | 'STANDARD' | 'DEEP'>('STANDARD')
   const [isLoading, setIsLoading] = useState(false)
+  const [citation, setCitation] = useState<string | null>(null)
+  const selectedJobRef = useRef<string | null>(null)
+  const canStart = stage !== 'planning'
 
-  // Use the progress tracker hook with persistence
+  const clearPersistedResearch = () => {
+    try { localStorage.removeItem(ACTIVE_RESEARCH_KEY) } catch { /* storage disabled */ }
+  }
+  const persistResearch = (id: string) => {
+    try { localStorage.setItem(ACTIVE_RESEARCH_KEY, JSON.stringify({ jobId: id })) } catch { /* storage disabled */ }
+  }
+
   const progress = useProgressTracker(jobId, {
     streamUrl: jobId ? `/api/research/stream/${jobId}` : undefined,
     onComplete: () => {
       setStage('completed')
-      loadResult(jobId!)
+      clearPersistedResearch()
+      if (jobId) void loadResult(jobId)
+      void loadHistory()
     },
-    onError: (err) => {
-      setError(err)
-      setStage('error')
-    },
+    onError: (err) => { setError(err); setStage('error'); clearPersistedResearch(); void loadHistory() },
+    onCancelled: () => { setStage('cancelled'); clearPersistedResearch(); void loadHistory() },
   })
 
-  // Load persisted research on mount
+  useEffect(() => { void loadHistory(); void loadPersistedResearch() }, [])
   useEffect(() => {
-    loadHistory()
-    loadPersistedResearch()
-    
-    return () => {
-      // Cleanup handled by the hook
+    if (activeTab === 'evidence' && citation) {
+      document.getElementById(`evidence-${citation}`)?.scrollIntoView({ block: 'center' })
+      setCitation(null)
     }
-  }, [])
+  }, [activeTab, citation])
 
-  // Persist research state when it changes
-  useEffect(() => {
-    if (jobId && stage !== 'idle' && stage !== 'completed' && stage !== 'error') {
-      persistResearch(jobId, question, stage)
-    }
-  }, [jobId, stage, question])
-
-  const persistResearch = (jobId: string, question: string, stage: ResearchStage) => {
-    const data: PersistedResearch = {
-      jobId,
-      question,
-      stage,
-      startedAt: Date.now(),
-    }
-    localStorage.setItem(ACTIVE_RESEARCH_KEY, JSON.stringify(data))
+  const loadHistory = async () => {
+    try { setHistory(await getUserResearchJobsFn()) }
+    catch { setError('Could not load research history. Use Refresh history to retry.') }
   }
 
-  const clearPersistedResearch = () => {
-    localStorage.removeItem(ACTIVE_RESEARCH_KEY)
+  const loadResult = async (id: string) => {
+    setResultError(null)
+    try {
+      const [jobData, reportData, sourcesData, evidenceData] = await Promise.all([
+        getResearchJobFn({ data: { jobId: id } }),
+        getResearchReportFn({ data: { jobId: id } }),
+        getResearchSourcesFn({ data: { jobId: id } }),
+        getResearchEvidenceFn({ data: { jobId: id } }),
+      ])
+      if (selectedJobRef.current !== id) return
+      setJob(jobData); setReport(reportData); setSources(sourcesData); setEvidence(evidenceData)
+      setActiveTab('report')
+    } catch {
+      if (selectedJobRef.current === id) setResultError('Could not load the saved report. Your job has not been restarted.')
+    }
+  }
+
+  const selectJob = async (id: string) => {
+    selectedJobRef.current = id
+    setJobId(null); setJob(null); setStage('idle')
+    setReport(null); setSources([]); setEvidence([]); setResultError(null); setError(null)
+    const ownedJob = await getResearchJobFn({ data: { jobId: id } })
+    if (selectedJobRef.current !== id) return
+    setJob(ownedJob); setJobId(id); setQuestion(ownedJob.question); setDepth(ownedJob.depth)
+    if (isActiveJob(ownedJob.status)) {
+      setStage('planning'); setActiveTab('progress'); persistResearch(id)
+    } else {
+      clearPersistedResearch()
+      setStage(ownedJob.status === 'COMPLETED' ? 'completed' : ownedJob.status === 'CANCELLED' ? 'cancelled' : 'error')
+      if (ownedJob.status === 'COMPLETED') await loadResult(id)
+      else if (ownedJob.status === 'FAILED') setError(ownedJob.errorMessage ?? 'Research failed')
+    }
   }
 
   const loadPersistedResearch = async () => {
     try {
       const saved = localStorage.getItem(ACTIVE_RESEARCH_KEY)
-      if (!saved) return
-
-      const data: PersistedResearch = JSON.parse(saved)
-
-      const jobData = await getResearchJobFn({ jobId: data.jobId })
-
-      // Job no longer exists - drop the stale pointer
-      if (!jobData) {
-        clearPersistedResearch()
-        return
-      }
-
-      // Restore the question/job regardless of state
-      setJobId(data.jobId)
-      setQuestion(data.question)
-      setJob(jobData as unknown as ResearchJob)
-      if (inputRef.current) {
-        inputRef.current.value = data.question
-      }
-
-      if (isActiveJob(jobData.status)) {
-        // Resume live updates from where it left off
-        setStage((jobData.currentStage as ResearchStage) || data.stage)
-        setActiveTab('progress')
-      } else if (jobData.status === 'COMPLETED') {
-        // Finished while away - show the finished report
-        setStage('completed')
-        await loadResult(data.jobId)
-      } else {
-        setStage('error')
-        setError('This research job did not complete.')
-      }
-    } catch (e) {
-      console.error('Failed to load persisted research:', e)
+      if (saved) await selectJob(JSON.parse(saved).jobId)
+    } catch {
       clearPersistedResearch()
-    }
-  }
-
-  const loadHistory = async () => {
-    try {
-      const jobs = await getUserResearchJobsFn()
-      if (jobs) setHistory(jobs)
-    } catch (e) {
-      console.error('Failed to load history:', e)
-    }
-  }
-
-  const loadResult = async (jobId: string) => {
-    try {
-      const [jobData, reportData, sourcesData, evidenceData] = await Promise.all([
-        getResearchJobFn({ jobId }),
-        getResearchReportFn({ jobId }),
-        getResearchSourcesFn({ jobId }),
-        getResearchEvidenceFn({ jobId }),
-      ])
-
-      if (jobData) setJob(jobData)
-      if (reportData) setReport(reportData)
-      if (sourcesData) setSources(sourcesData)
-      if (evidenceData) setEvidence(evidenceData)
-      setActiveTab('report')
-    } catch (e) {
-      console.error('Failed to load result:', e)
+      setError('Could not restore research. Select an owned job from History to retry.')
     }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const questionText = inputRef.current?.value.trim()
-    if (!questionText) return
-
-    setIsLoading(true)
-    setError(null)
-    setStage('planning')
-    setJob(null)
-    setReport(null)
-    setSources([])
-    setEvidence([])
-    setQuestion(questionText)
-
+    const questionText = question.trim()
+    if (isLoading) return
+    if (questionText.length < 10 || questionText.length > 5000) {
+      setError('Enter a research question between 10 and 5000 characters.')
+      return
+    }
+    setIsLoading(true); setError(null)
     try {
-      const { jobId: newJobId } = await startResearchFn({ 
-        data: { question: questionText, depth: 'STANDARD' } 
-      })
-      setJobId(newJobId)
-      setActiveTab('progress')
-    } catch (e) {
-      setError('Failed to start research. Please try again.')
-      setStage('error')
-      clearPersistedResearch()
-    } finally {
-      setIsLoading(false)
-    }
+      const estimate = await estimateResearchFn({ data: { question: questionText, depth } })
+      if (!confirm(`Start one research pass with up to ${estimate.maxSources} sources and ${estimate.maxPages} pages? Iterative follow-up is not implemented. Approximately ${estimate.approximateProviderCalls} provider calls before retries/fallbacks (not a call cap).\n\n${estimate.limitation}`)) return
+      const result = await startResearchFn({ data: {
+        question: questionText, depth, maxSources: estimate.maxSources, maxPages: estimate.maxPages,
+        maxIterations: estimate.maxIterations, confirmedWork: true, idempotencyKey: crypto.randomUUID(),
+      } })
+      // Admission proves this ID belongs to this session; no speculative pointer.
+      if (isActiveJob(result.status)) persistResearch(result.jobId)
+      await selectJob(result.jobId)
+      void loadHistory()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start research. Please try again.')
+    } finally { setIsLoading(false) }
   }
 
-  const handleHistoryClick = async (selectedJob: ResearchJob) => {
-    const jobStage = (selectedJob.currentStage as ResearchStage) ?? 'idle'
-    setJobId(selectedJob.id)
-    setJob(selectedJob)
-    setQuestion(selectedJob.question)
-    setStage(jobStage)
-    // Persist the selection so it is restored on reload/navigation
-    persistResearch(selectedJob.id, selectedJob.question, jobStage)
-
-    if (selectedJob.status === 'COMPLETED') {
-      await loadResult(selectedJob.id)
-    } else if (isActiveJob(selectedJob.status)) {
-      setActiveTab('progress')
-      setStage(jobStage === 'idle' ? 'planning' : jobStage)
-    }
+  const handleHistoryClick = async (selectedJob: HistoryJob) => {
+    try { await selectJob(selectedJob.id) }
+    catch { setError('Could not load this research. Retry from History.') }
   }
 
-  const handleCancel = () => {
-    if (confirm('Are you sure you want to cancel this research?')) {
-      setJobId(null)
-      setStage('idle')
-      setJob(null)
-      setReport(null)
-      setSources([])
-      setEvidence([])
+  const handleCancel = async () => {
+    if (!jobId || isLoading || !confirm('Are you sure you want to cancel this research?')) return
+    setIsLoading(true)
+    try {
+      await cancelResearchFn({ data: { jobId } })
+      setStage('cancelled')
       clearPersistedResearch()
-      progress.clearProgress()
-    }
+      progress.reconnect()
+      void loadHistory()
+    } catch { setError('Cancellation was not confirmed. Refresh the job status or retry.'); progress.reconnect() }
+    finally { setIsLoading(false) }
   }
 
   const renderReport = () => {
@@ -248,6 +184,7 @@ function ResearchPage() {
     return (
       <div className="p-6 space-y-6 max-w-4xl">
         <h1 className="text-3xl font-bold">{report.title}</h1>
+        <p className="text-sm text-amber-800">{FINANCIAL_LIMITATION}</p>
         
         <section>
           <h2 className="text-xl font-semibold mb-2">Executive Summary</h2>
@@ -261,7 +198,7 @@ function ResearchPage() {
               <div key={i} className="border-l-4 border-blue-500 pl-4 py-2">
                 <p className="font-medium">{finding.claim}</p>
                 <p className="text-sm text-gray-600 mt-1">{finding.explanation}</p>
-                <div className="flex gap-2 mt-2">
+                <div className="flex gap-2 mt-2 flex-wrap items-center">
                   <span className={`px-2 py-1 text-xs rounded ${
                     finding.confidence === 'high' ? 'bg-green-100 text-green-800' :
                     finding.confidence === 'medium' ? 'bg-yellow-100 text-yellow-800' :
@@ -269,8 +206,21 @@ function ResearchPage() {
                   }`}>
                     {finding.confidence} confidence
                   </span>
+                  {finding.attribution && (
+                    <span className="px-2 py-1 text-xs rounded bg-purple-100 text-purple-800" title="Derived from the cited evidence, not from the model's own wording">
+                      {ATTRIBUTION_LABEL[finding.attribution]}
+                    </span>
+                  )}
+                  {finding.corroboration && (
+                    <span className="px-2 py-1 text-xs rounded bg-gray-100 text-gray-700">
+                      {finding.corroboration.documents} document{finding.corroboration.documents === 1 ? '' : 's'} · {finding.corroboration.domains} domain{finding.corroboration.domains === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {finding.scopeWarning === 'SINGLE_ORIGIN' && (
+                    <span className="px-2 py-1 text-xs rounded bg-amber-100 text-amber-800">one source; not a pattern</span>
+                  )}
                   {finding.evidenceIds?.map((eid: string, j: number) => (
-                    <a key={j} href={`#evidence-${eid}`} className="text-xs text-blue-600 hover:underline">
+                    <a key={j} href={`#evidence-${eid}`} onClick={(event) => { event.preventDefault(); setActiveTab('evidence'); setCitation(eid) }} className="text-xs text-blue-600 hover:underline">
                       [{j + 1}]
                     </a>
                   ))}
@@ -336,6 +286,13 @@ function ResearchPage() {
 
         <section>
           <h2 className="text-xl font-semibold mb-2">Sources ({report.sources?.length || 0})</h2>
+          {report.sources?.some((src: any) => src.wasSearched !== undefined) && (
+            <p className="text-sm text-gray-600 mb-2">
+              {report.sources.filter((src: any) => src.wasCollected).length} of {report.sources.length} returned a usable page ·{' '}
+              {report.sources.filter((src: any) => src.wasEvidenceBearing).length} produced evidence ·{' '}
+              {report.sources.filter((src: any) => src.wasCited).length} are cited above. Searched without collecting is not coverage.
+            </p>
+          )}
           <div className="space-y-2">
             {report.sources?.map((src: any, i: number) => (
               <div key={i} className="border rounded p-3">
@@ -344,6 +301,7 @@ function ResearchPage() {
                 </a>
                 <div className="text-sm text-gray-600 mt-1">
                   Category: {src.category} | Documents: {src.documentCount} | Evidence: {src.evidenceCount}
+                  {flagRow(src) && <span className="ml-1 px-2 py-0.5 text-xs rounded bg-gray-100 text-gray-700">{flagRow(src)}</span>}
                 </div>
               </div>
             ))}
@@ -354,11 +312,11 @@ function ResearchPage() {
   }
 
   const renderSources = () => {
-    if (!job?.sources?.length && !sources.length) {
+    if (!job?.sources.length && !sources.length) {
       return <div className="p-4 text-center text-gray-500">No sources yet</div>
     }
 
-    const displaySources = sources.length ? sources : job.sources
+    const displaySources = sources.length ? sources : job?.sources ?? []
     return (
       <div className="overflow-x-auto">
         <table className="w-full">
@@ -367,12 +325,15 @@ function ResearchPage() {
               <th className="p-2">Source</th>
               <th className="p-2">Domain</th>
               <th className="p-2">Category</th>
+              <th className="p-2">Found via</th>
               <th className="p-2">Priority</th>
               <th className="p-2">Status</th>
             </tr>
           </thead>
           <tbody>
-            {displaySources.map((src: any, i: number) => (
+            {displaySources.map((src: any, i: number) => {
+              const prov = provenanceOf(job?.documents, src.id)
+              return (
               <tr key={i} className="border-b">
                 <td className="p-2">
                   <a href={src.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
@@ -381,10 +342,19 @@ function ResearchPage() {
                 </td>
                 <td className="p-2">{src.domain}</td>
                 <td className="p-2">{src.category}</td>
+                <td className="p-2 text-xs text-gray-600">
+                  {prov ? (
+                    <span title={prov.sourceSelection === 'category-fallback' ? 'The plan named a category the registry does not file this source under, so it was matched category-agnostically.' : undefined}>
+                      “{prov.query}” · {prov.contentKind}
+                      {prov.sourceSelection === 'category-fallback' && ' · category fallback'}
+                    </span>
+                  ) : 'no stored query provenance'}
+                </td>
                 <td className="p-2">{src.priority}</td>
                 <td className="p-2">{src.crawlStatus || 'pending'}</td>
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -416,7 +386,7 @@ function ResearchPage() {
               </span>
             </div>
             <p className="font-medium mb-1">{ev.claim}</p>
-            <p className="text-sm text-gray-600 mb-2">{ev.supportingText.slice(0, 300)}...</p>
+            <blockquote className="text-sm text-gray-600 mb-2 whitespace-pre-wrap">{ev.supportingText}</blockquote>
             <div className="text-xs text-gray-500">
               Source: {ev.document?.title || ev.document?.domain || 'Unknown'} ({ev.document?.url})
             </div>
@@ -434,15 +404,15 @@ function ResearchPage() {
     return (
       <div className="space-y-2">
         {history.map((j: any) => (
-          <div key={j.id} className="border rounded p-4 hover:bg-gray-50 cursor-pointer" onClick={() => handleHistoryClick(j)}>
-            <div className="font-medium">{j.question.slice(0, 100)}...</div>
-            <div className="flex gap-4 text-sm text-gray-600 mt-1">
+          <button type="button" key={j.id} className="w-full text-left border rounded p-4 hover:bg-gray-50 cursor-pointer" onClick={() => handleHistoryClick(j)}>
+            <span className="block font-medium">{j.question.slice(0, 100)}...</span>
+            <span className="flex gap-4 text-sm text-gray-600 mt-1">
               <span>Status: {j.status}</span>
               <span>Stage: {j.currentStage || 'N/A'}</span>
               <span>Iterations: {j.iterationsDone}</span>
               <span>{new Date(j.createdAt).toLocaleDateString()}</span>
-            </div>
-          </div>
+            </span>
+          </button>
         ))}
       </div>
     )
@@ -461,28 +431,35 @@ function ResearchPage() {
         <section className="mb-8">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-2">Research Question</label>
+              <label htmlFor="research-question" className="block text-sm font-medium mb-2">Research Question</label>
               <textarea
-                ref={inputRef}
+                id="research-question"
+                value={question}
+                onChange={event => setQuestion(event.target.value)}
+                minLength={10}
+                maxLength={5000}
+                required
                 placeholder="What are the current best approaches for building retrieval-augmented generation systems?"
                 rows={3}
                 className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={isLoading || (stage !== 'idle' && stage !== 'completed' && stage !== 'error')}
+                disabled={isLoading || !canStart}
               />
             </div>
 
             <div className="flex gap-4">
               <select
-                defaultValue="STANDARD"
+                aria-label="Research depth"
+                value={depth}
+                onChange={event => setDepth(event.target.value as typeof depth)}
                 className="px-4 py-2 border rounded-lg"
-                disabled={isLoading || (stage !== 'idle' && stage !== 'completed' && stage !== 'error')}
+                disabled={isLoading || !canStart}
               >
-                <option value="QUICK">Quick (1 iteration, 10 sources)</option>
-                <option value="STANDARD">Standard (3 iterations, 30 sources)</option>
-                <option value="DEEP">Deep (5 iterations, 50 sources)</option>
+                <option value="QUICK">Quick (up to 10 sources, 20 pages)</option>
+                <option value="STANDARD">Standard (up to 30 sources, 100 pages)</option>
+                <option value="DEEP">Deep (up to 50 sources, 200 pages)</option>
               </select>
 
-              {stage === 'idle' || stage === 'completed' || stage === 'error' ? (
+              {canStart ? (
                 <button
                   type="submit"
                   disabled={isLoading}
@@ -494,12 +471,14 @@ function ResearchPage() {
                 <button
                   type="button"
                   onClick={handleCancel}
+                  disabled={isLoading}
                   className="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700"
                 >
                   Cancel Research
                 </button>
               )}
             </div>
+            <p className="text-sm text-amber-800">Only one research pass is implemented; iterative follow-up is unavailable. {FINANCIAL_LIMITATION} You will review the work estimate before confirming.</p>
           </form>
 
           {error && (
@@ -509,31 +488,16 @@ function ResearchPage() {
           )}
         </section>
 
-        {/* Real-time progress tracker */}
-        {jobId && stage !== 'idle' && (
-          <section className="mb-8">
-            <ProgressTracker
-              operations={progress.operations}
-              phases={progress.phases}
-              currentPhase={progress.currentPhase}
-              signalCount={progress.signalCount}
-              iteration={progress.iteration}
-              isComplete={progress.isComplete}
-              hasError={progress.hasError}
-              startedAt={progress.startedAt}
-              connected={progress.connected}
-              lastEventAt={progress.lastEventAt}
-              onClear={progress.clearProgress}
-            />
-          </section>
-        )}
+        {resultError && <div role="alert" className="mb-4 p-4 border rounded">{resultError} <button className="underline" onClick={() => jobId && loadResult(jobId)}>Retry loading report</button></div>}
+        {progress.connectionError && <div role="alert" className="mb-4 p-4 border rounded">{progress.connectionError} <button className="underline" onClick={progress.reconnect}>Reconnect</button></div>}
+        <button type="button" className="mb-4 underline" onClick={loadHistory}>Refresh history</button>
 
-        {(report || job) && (
+        {(
           <section>
             <div className="border-b mb-4">
               <nav className="flex gap-4" role="tablist">
                 {[
-                  { key: 'progress', label: 'Progress', show: stage !== 'idle' && stage !== 'completed' },
+                  { key: 'progress', label: 'Progress', show: jobId !== null },
                   { key: 'report', label: 'Report', show: true },
                   { key: 'sources', label: 'Sources', show: true },
                   { key: 'evidence', label: 'Evidence', show: true },
@@ -566,6 +530,9 @@ function ResearchPage() {
                   iteration={progress.iteration}
                   isComplete={progress.isComplete}
                   hasError={progress.hasError}
+                  isCancelled={progress.isCancelled}
+                  isQueued={(progress.status ?? job?.status) === 'QUEUED'}
+                  pipeline="research"
                   startedAt={progress.startedAt}
                   connected={progress.connected}
                   lastEventAt={progress.lastEventAt}

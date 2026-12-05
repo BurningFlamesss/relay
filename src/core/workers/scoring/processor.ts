@@ -12,6 +12,7 @@ export async function processScoringJob(job: Job<ScoringJobData>): Promise<Scori
 
     const candidates = await prisma.ideaCandidate.findMany({
         where: {
+            jobId,
             id: {
                 in: clusterIds
             }
@@ -87,7 +88,8 @@ export async function processScoringJob(job: Job<ScoringJobData>): Promise<Scori
     await prisma.$transaction([
         ...scored.map((score) => prisma.ideaCandidate.update({
             where: {
-                id: score.candidateId
+                id: score.candidateId,
+                jobId
             },
             data: {
                 problemScore: score.problemScore,
@@ -104,7 +106,8 @@ export async function processScoringJob(job: Job<ScoringJobData>): Promise<Scori
             .filter((candidate) => candidate.clusterId)
             .map((candidate) => prisma.signalCluster.update({
                 where: {
-                    id: candidate.clusterId!
+                    id: candidate.clusterId!,
+                    jobId
                 },
                 data: {
                     compositeScore: scoreMap.get(candidate.id)?.compositeScore ?? 0

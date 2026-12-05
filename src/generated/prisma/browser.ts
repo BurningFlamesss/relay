@@ -159,6 +159,8 @@ export type ResearchFinding = Prisma.ResearchFindingModel
 export type ResearchReport = Prisma.ResearchReportModel
 /**
  * Model ModelInvocation
- * 
+ * One row per outbound provider attempt. Token, latency and cost columns are
+ * nullable because an attempt can fail before any usage is reported; usageKnown
+ * and costSource say whether a null is "not reported" rather than "zero".
  */
 export type ModelInvocation = Prisma.ModelInvocationModel

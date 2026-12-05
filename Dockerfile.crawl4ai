@@ -1,20 +1,8 @@
 FROM unclecode/crawl4ai:latest
 
-USER root
+# The base image already ships Chromium and the Playwright OS dependencies under
+# /home/appuser/.cache/ms-playwright. Re-installing them during the build needs
+# external DNS, which Docker build containers on this host do not have.
+RUN ls -la /home/appuser/.cache/ms-playwright
 
-# Set the browsers path and install as root
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN mkdir -p /ms-playwright && chown -R appuser:appuser /ms-playwright
-
-# Install chromium as root (needed for system dependencies)
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-RUN playwright install chromium --with-deps
-
-# Verify the executable exists
-RUN ls -la /ms-playwright/
-
-# Switch back to appuser
 USER appuser
-
-# Ensure the path is set for appuser
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

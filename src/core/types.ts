@@ -57,7 +57,7 @@ export type JobStatus = "QUEUED" | "RUNNING" | "ITERATING" | "COMPLETED" | "FAIL
 export type PhaseStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED";
 export type ScrapingSourceType =
     | "REDDIT" | "HACKER_NEWS" | "G2" | "CAPTERRA" | "TRUSTPILOT"
-    | "GITHUB_ISSUES" | "STACK_OVERFLOW" | "DEV_TO" | "HASHNODE"
+    | "GITHUB" | "GITHUB_ISSUES" | "STACK_OVERFLOW" | "DEV_TO" | "HASHNODE"
     | "LINKEDIN_JOBS" | "PRODUCT_HUNT" | "APP_STORE";
 export type SignalIntentLabel = "COMPLAINT" | "WORKAROUND" | "DEMAND" | "COMPETITOR" | "FAILURE_POST" | "FEATURE_REQUEST";
 export type AuthorType = "DEVELOPER" | "BUSINESS_OWNER" | "CONSUMER" | "STUDENT" | "UNKNOWN";

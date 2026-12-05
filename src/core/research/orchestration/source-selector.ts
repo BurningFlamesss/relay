@@ -1,5 +1,5 @@
 import { discoverSources, getSourcesByCategory, searchSources } from "#/core/research/source-registry.ts"
-import type { ResearchPlan, ResearchSource, SourceCategory, SourceDiscoveryResult } from "#/core/research/types.ts"
+import type { ResearchPlan, ResearchSource, SourceCategory } from "#/core/research/types.ts"
 
 export interface SourceSelectionOptions {
     maxSources: number
@@ -42,7 +42,7 @@ export class SourceSelector {
             ...s.source,
             selectionReason: s.reason,
             matchedQueries: s.matchedQueries,
-            estimatedRelevance: s.finalScore,
+            estimatedRelevance: s.score,
         }))
     }
 
@@ -159,7 +159,7 @@ export class SourceSelector {
     }
 
     async getSourcesForIteration(
-        plan: ResearchPlan,
+        _plan: ResearchPlan,
         previousSources: SelectedSource[],
         gapAnalysis: { missingCategories: SourceCategory[]; weakSubQuestions: string[] }
     ): Promise<SelectedSource[]> {

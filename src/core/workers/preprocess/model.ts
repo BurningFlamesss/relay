@@ -22,11 +22,9 @@ export async function ensureModel(): Promise<void> {
 }
 
 export async function _load(): Promise<void> {
-    console.log("[MODEL] Loading...")
-
-    // TODO: Initialise inference engine
-
-    console.log("[MODEL] Ready!")
+    // Retained integration point for original pipeline restoration.
+    // Preprocessing currently uses deterministic rules, never this model stub.
+    throw new Error("Original preprocessing model not available; use deterministic rules until restoration.")
 }
 
 export async function warmUp(): Promise<void> {

@@ -5,7 +5,6 @@ import { processPreprocessBatch } from "./processor";
 import { getWorkerConnection } from "#/core/redis.ts";
 import { cpus } from "node:os";
 import { dlQueue } from "#/core/queues.ts";
-import { warmUp } from "./model";
 
 export function createPreprocessWorker(): Worker {
     const worker = new Worker<PreprocessJobData, PreprocessBatchResult>(
@@ -24,13 +23,12 @@ export function createPreprocessWorker(): Worker {
         }
     )
 
-    worker.on("ready", async () => {
-        console.log(`[PREPROCESS] Worker ready - warming up model...`)
-        await warmUp()
+    worker.on("ready", () => {
+        console.log("[PREPROCESS] Worker ready - deterministic rules only (no AI classifier)")
     })
 
 
-    worker.on("completed", (job, result: PreprocessBatchResult) => console.log(`[PREPROCESS] Batch ${result.batchIndex} - ${result.processed} signals, ${result.demandSignalsFound} demand`))
+    worker.on("completed", (_job, result: PreprocessBatchResult) => console.log(`[PREPROCESS] Batch ${result.batchIndex} - ${result.processed} signals, ${result.demandSignalsFound} demand`))
     worker.on("failed", async (job, error) => {
         console.error(`[PREPROCESS] Batch ${job?.data.batchIndex} failed: ${error}`)
 

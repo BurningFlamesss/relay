@@ -3019,6 +3019,7 @@ export const ResearchJobScalarFieldEnum = {
   userId: 'userId',
   question: 'question',
   questionHash: 'questionHash',
+  requestKey: 'requestKey',
   depth: 'depth',
   maxIterations: 'maxIterations',
   maxSources: 'maxSources',
@@ -3026,9 +3027,12 @@ export const ResearchJobScalarFieldEnum = {
   status: 'status',
   currentStage: 'currentStage',
   plan: 'plan',
+  constraints: 'constraints',
+  phaseState: 'phaseState',
   iterationsDone: 'iterationsDone',
   creditsUsed: 'creditsUsed',
   errorMessage: 'errorMessage',
+  failureCode: 'failureCode',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   completedAt: 'completedAt'
@@ -3161,16 +3165,25 @@ export type ResearchReportScalarFieldEnum = (typeof ResearchReportScalarFieldEnu
 export const ModelInvocationScalarFieldEnum = {
   id: 'id',
   jobId: 'jobId',
+  researchJobId: 'researchJobId',
   model: 'model',
   role: 'role',
   task: 'task',
+  phase: 'phase',
   promptTokens: 'promptTokens',
   completionTokens: 'completionTokens',
   totalTokens: 'totalTokens',
   latencyMs: 'latencyMs',
+  usageKnown: 'usageKnown',
+  costUsd: 'costUsd',
+  costSource: 'costSource',
+  logicalCallId: 'logicalCallId',
+  attempt: 'attempt',
   success: 'success',
   errorMessage: 'errorMessage',
+  errorCode: 'errorCode',
   fallbackFrom: 'fallbackFrom',
+  fallbackUsed: 'fallbackUsed',
   createdAt: 'createdAt'
 } as const
 
@@ -3561,6 +3574,20 @@ export type ListEnumResearchStatusFieldRefInput<$PrismaModel> = FieldRefInputTyp
 
 
 /**
+ * Reference to a field of type 'ResearchFailureCode'
+ */
+export type EnumResearchFailureCodeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ResearchFailureCode'>
+    
+
+
+/**
+ * Reference to a field of type 'ResearchFailureCode[]'
+ */
+export type ListEnumResearchFailureCodeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ResearchFailureCode[]'>
+    
+
+
+/**
  * Reference to a field of type 'SourceCategory'
  */
 export type EnumSourceCategoryFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'SourceCategory'>
@@ -3613,6 +3640,20 @@ export type EnumEvidenceTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$Pri
  * Reference to a field of type 'EvidenceType[]'
  */
 export type ListEnumEvidenceTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'EvidenceType[]'>
+    
+
+
+/**
+ * Reference to a field of type 'Decimal'
+ */
+export type DecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal'>
+    
+
+
+/**
+ * Reference to a field of type 'Decimal[]'
+ */
+export type ListDecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal[]'>
     
 
 /**

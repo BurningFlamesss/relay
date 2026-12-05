@@ -2,6 +2,7 @@ import { aiQueueEvents, enqueueAITask } from "#/core/queues.ts";
 import { AI_CALL_TIMEOUT_MS  } from "#/core/types.ts";
 import type {SynthesisResult} from "#/core/types.ts";
 import { prisma } from "#/db.ts";
+import { Prisma } from "#/generated/prisma/client.ts";
 import type { PhaseContext } from "../context";
 import { updatePhase } from "../phase-tracker";
 
@@ -30,24 +31,23 @@ export async function runSynthesis(context: PhaseContext): Promise<void> {
         },
         orderBy: {
             compositeScore: "desc"
-        },
-        include: {
-            cluster: {
-                include: {
-                    signals: {
-                        take: 200,
-                        orderBy: {
-                            intensityScore: "desc"
-                        }
-                    }
-                }
-            }
         }
     })
 
     if (!topCandidate) {
         throw new Error(`No active candidates for synthesis in job ${jobId}`)
     }
+
+    if (!topCandidate.clusterId) {
+        throw new Error(`No evidence cluster for synthesis in job ${jobId}; original clustering restoration is pending`)
+    }
+    const signals = await prisma.signal.findMany({
+        where: { jobId, clusterId: topCandidate.clusterId },
+        orderBy: { intensityScore: "desc" },
+        take: 50,
+        select: { quote: true, source: true, intentLabel: true }
+    })
+    const scoringBreakdown = topCandidate.scoringBreakdown ?? Prisma.JsonNull
 
     const synthesisJob = await enqueueAITask({
         jobId,
@@ -65,7 +65,7 @@ export async function runSynthesis(context: PhaseContext): Promise<void> {
             whyNow: topCandidate.whyNow,
             trendDirection: topCandidate.trendDirection,
             scoringBreakdown: topCandidate.scoringBreakdown,
-            evidenceQuotes: topCandidate.cluster.signals.slice(0, 50).map((signal) => ({
+            evidenceQuotes: signals.map((signal) => ({
                 quote: signal.quote,
                 source: signal.source,
                 intentLabel: signal.intentLabel
@@ -91,8 +91,8 @@ export async function runSynthesis(context: PhaseContext): Promise<void> {
             goToMarketChannel: result.goToMarketChannel,
             riskFactors: result.riskFactors,
             confidenceLevels: result.confidenceLevels,
-            compositeScore: topCandidate.competitionScore ?? 0,
-            scoringBreakdown: topCandidate.scoringBreakdown,
+            compositeScore: topCandidate.compositeScore ?? 0,
+            scoringBreakdown,
             status: "PENDING"
         },
         update: {
@@ -104,6 +104,8 @@ export async function runSynthesis(context: PhaseContext): Promise<void> {
             goToMarketChannel: result.goToMarketChannel,
             riskFactors: result.riskFactors,
             confidenceLevels: result.confidenceLevels,
+            compositeScore: topCandidate.compositeScore ?? 0,
+            scoringBreakdown,
         }
     })
 

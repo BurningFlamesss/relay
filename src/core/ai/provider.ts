@@ -1,4 +1,7 @@
 import { serverEnv } from "#/env/server.ts"
+import { z } from "zod"
+import { MAX_OUTBOUND_ATTEMPTS_PER_CALL, readTelemetry, recordModelAttempt, takeOutboundAttempt } from "#/core/telemetry/invocation.ts"
+import type { InferenceAttemptContext, ModelAttemptTelemetry } from "#/core/telemetry/invocation.ts"
 import type {
     ModelCapabilities,
     ModelRole,
@@ -8,6 +11,41 @@ import {
     getModelForRole,
     getFallbackModels,
 } from "./types.ts"
+
+const toolCallSchema = z.object({ id: z.string(), type: z.literal("function"), function: z.object({ name: z.string(), arguments: z.string() }) })
+const providerResponseSchema = z.object({
+    model: z.string().optional(), usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number(), total_tokens: z.number(), cost: z.number().nullable().optional() }).optional(),
+    choices: z.array(z.object({ message: z.object({ content: z.string().nullable().optional(), tool_calls: z.array(toolCallSchema).optional() }).optional(), finish_reason: z.string().nullable().optional() })).optional(),
+})
+
+function failedAttempt(error: unknown, model: string, latencyMs: number): ModelAttemptTelemetry {
+    const providerError = error instanceof AIProviderError ? error : null
+    return {
+        model: providerError?.model ?? model,
+        latencyMs,
+        success: false,
+        usageKnown: false,
+        costSource: "not_reported",
+        errorCode: providerError?.code ?? (error instanceof Error ? error.name || "ERROR" : "UNKNOWN"),
+        errorMessage: error instanceof Error ? error.message : "Unknown provider failure",
+    }
+}
+async function readProviderText(response: Response): Promise<string> {
+    if (!response.body) throw new Error("Empty provider response")
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let bytes = 0
+    try {
+        for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            bytes += value.byteLength
+            if (bytes > 4 * 1024 * 1024) throw new Error("Provider response exceeds size limit")
+            chunks.push(value)
+        }
+        return Buffer.concat(chunks).toString("utf8")
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+}
 
 export interface AIMessage {
     role: "system" | "user" | "assistant" | "tool"
@@ -45,7 +83,13 @@ export interface AIRequest {
     toolChoice?: "auto" | "none" | { type: "function"; function: { name: string } }
     responseFormat?: { type: "json_object" } | { type: "text" }
     stream?: boolean
+    task?: string
     metadata?: Record<string, unknown>
+    assertActive?: () => Promise<void>
+    /** Shared network-attempt budget for one logical call, created by the model router. */
+    attempt?: InferenceAttemptContext
+    /** Attempts this transport may spend before yielding to the next model in the chain. */
+    maxAttempts?: number
 }
 
 export interface AIResponse {
@@ -107,6 +151,7 @@ class OpenRouterProvider implements AIProvider {
     private readonly baseUrl: string
     private readonly apiKeys: string[]
     private readonly exhaustedKeys = new Set<string>()
+    private readonly rejectedKeys = new Set<string>()
     private keyIndex = 0
     private readonly defaultTimeout: number
     private readonly requestLog: Array<{
@@ -142,11 +187,7 @@ class OpenRouterProvider implements AIProvider {
         return getFallbackModels(exclude)
     }
 
-    /**
-     * Return the next usable API key using round-robin, skipping keys whose daily
-     * free-tier quota is already known to be exhausted. Returns null when every
-     * configured key is exhausted.
-     */
+    // Rejected credentials and exhausted quotas must not be retried by fallback models.
     private acquireKey(): string | null {
         const count = this.apiKeys.length
         if (count === 0) return null
@@ -154,7 +195,7 @@ class OpenRouterProvider implements AIProvider {
         for (let i = 0; i < count; i++) {
             const index = (this.keyIndex + i) % count
             const key = this.apiKeys[index]
-            if (!this.exhaustedKeys.has(key)) {
+            if (!this.exhaustedKeys.has(key) && !this.rejectedKeys.has(key)) {
                 this.keyIndex = (index + 1) % count
                 return key
             }
@@ -164,11 +205,7 @@ class OpenRouterProvider implements AIProvider {
     }
 
     private hasAvailableKey(): boolean {
-        return this.apiKeys.some(key => !this.exhaustedKeys.has(key))
-    }
-
-    private maskKey(key: string): string {
-        return key.length <= 10 ? "***" : `${key.slice(0, 8)}…${key.slice(-4)}`
+        return this.apiKeys.some(key => !this.exhaustedKeys.has(key) && !this.rejectedKeys.has(key))
     }
 
     async complete(request: AIRequest): Promise<AIResponse> {
@@ -177,8 +214,9 @@ class OpenRouterProvider implements AIProvider {
         const startTime = Date.now()
 
         const payload = this.buildPayload(request, model, capabilities)
-        const response = await this.fetchWithRetry(payload, model)
-        const data = await response.json()
+        const { response, dispose } = await this.fetchWithRetry(payload, model, request.assertActive, request.attempt, request.maxAttempts)
+        try {
+        const data = providerResponseSchema.parse(JSON.parse(await readProviderText(response)))
 
         const latency = Date.now() - startTime
         const usage = data.usage
@@ -208,7 +246,17 @@ class OpenRouterProvider implements AIProvider {
         }
 
         this.logRequest(model, usage?.total_tokens ?? 0, latency, true)
+        await this.recordAttempt(request.attempt, { model: result.model, latencyMs: latency, success: true, ...readTelemetry(usage) })
         return result
+        } catch (error) {
+            if (error instanceof Error && error.name === "AbortError") {
+                const timeout = new AIProviderError("Response body timeout", "TIMEOUT", 408, true, model)
+                await this.recordAttempt(request.attempt, failedAttempt(timeout, model, Date.now() - startTime))
+                throw timeout
+            }
+            await this.recordAttempt(request.attempt, failedAttempt(error, model, Date.now() - startTime))
+            throw error
+        } finally { dispose() }
     }
 
     async *stream(request: AIRequest): AsyncIterable<AIStreamChunk> {
@@ -219,29 +267,39 @@ class OpenRouterProvider implements AIProvider {
         const payload = this.buildPayload(request, model, capabilities)
         payload.stream = true
 
-        const response = await this.fetchWithRetry(payload, model)
+        const { response, dispose } = await this.fetchWithRetry(payload, model, request.assertActive, request.attempt, request.maxAttempts)
+        let streamError: unknown
 
         if (!response.body) {
-            throw new AIProviderError(
+            dispose()
+            const noStream = new AIProviderError(
                 "No response stream",
                 "NO_STREAM",
                 response.status,
                 true,
                 model
             )
+            await this.recordAttempt(request.attempt, failedAttempt(noStream, model, Date.now() - startTime))
+            throw noStream
         }
 
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
-        let totalTokens = 0
+        let usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number; cost?: number | null } | undefined
+        let pending = ""
+        let bytes = 0
+        let finished = false
 
         try {
             for (;;) {
                 const { done, value } = await reader.read()
-                if (done) break
+                if (done) { finished = true; break }
 
-                const chunk = decoder.decode(value, { stream: true })
-                const lines = chunk.split("\n")
+                bytes += value.byteLength
+                if (bytes > 4 * 1024 * 1024) throw new AIProviderError("Stream exceeds size limit", "RESPONSE_TOO_LARGE", undefined, false, model)
+                pending += decoder.decode(value, { stream: true })
+                const lines = pending.split("\n")
+                pending = lines.pop() ?? ""
 
                 for (const line of lines) {
                     if (!line.startsWith("data: ")) continue
@@ -262,17 +320,28 @@ class OpenRouterProvider implements AIProvider {
                         if (finishReason) {
                             yield { content: "", finishReason }
                         }
-                        if (parsed.usage) {
-                            totalTokens = parsed.usage.total_tokens
+                        if (typeof parsed.usage?.total_tokens === "number") {
+                            usage = parsed.usage
                         }
                     } catch {
                     }
                 }
             }
+        } catch (error) {
+            streamError = error
+            throw error
         } finally {
+            dispose()
+            await reader.cancel().catch(() => {})
             reader.releaseLock()
             const latency = Date.now() - startTime
-            this.logRequest(model, totalTokens, latency, true)
+            this.logRequest(model, usage?.total_tokens ?? 0, latency, finished)
+            const telemetry: ModelAttemptTelemetry = streamError
+                ? failedAttempt(streamError, model, latency)
+                : { model, latencyMs: latency, success: finished, ...readTelemetry(usage) }
+            // A consumer that stops reading early leaves the attempt neither failed nor complete.
+            if (!finished && !streamError) telemetry.errorCode = "STREAM_INCOMPLETE"
+            await this.recordAttempt(request.attempt, telemetry)
         }
     }
 
@@ -308,29 +377,45 @@ class OpenRouterProvider implements AIProvider {
         return payload
     }
 
-    private async fetchWithRetry(payload: Record<string, unknown>, model: string): Promise<Response> {
-        const maxAttempts = 3
+    private async fetchWithRetry(payload: Record<string, unknown>, model: string, assertActive?: () => Promise<void>, attempt?: InferenceAttemptContext, transportCap = MAX_OUTBOUND_ATTEMPTS_PER_CALL): Promise<{ response: Response; dispose: () => void }> {
+        const maxAttempts = Math.max(1, Math.min(Math.trunc(transportCap) || 1, MAX_OUTBOUND_ATTEMPTS_PER_CALL))
         const baseDelay = 1000
         const maxRotations = Math.max(1, this.apiKeys.length)
 
-        let attempt = 0
+        let transportAttempts = 0
         let rotations = 0
-        let lastQuotaError: AIProviderError | null = null
+        let delay = 0
+        let budgetExhausted = false
+        let lastKeyError: AIProviderError | null = null
 
-        while (attempt < maxAttempts) {
+        while (transportAttempts < maxAttempts) {
+            // Keep guard failures outside transport catches so they cannot become retries.
+            await this.sleep(delay, assertActive)
             const apiKey = this.acquireKey()
 
-            // Every configured key has hit its daily quota.
             if (!apiKey) break
+            // Fallback models and key rotations share this budget, so a logical call
+            // never costs more than maxAttempts network requests however it is arranged.
+            // The transport slice bounds this model's retries; the ceiling bounds the whole
+            // logical call, so key rotation and fallback share one count.
+            if (attempt && takeOutboundAttempt(attempt) === null) { budgetExhausted = true; break }
 
-            attempt++
+            transportAttempts++
+            const attemptStartedAt = Date.now()
+            let recorded = false
+            const recordFailure = async (error: unknown): Promise<void> => {
+                if (!attempt || recorded) return
+                recorded = true
+                await this.recordAttempt(attempt, failedAttempt(error, model, Date.now() - attemptStartedAt))
+            }
 
+            const controller = new AbortController()
+            const timeoutId = setTimeout(() => controller.abort(), this.defaultTimeout)
+            let transferred = false
             try {
-                const controller = new AbortController()
-                const timeoutId = setTimeout(() => controller.abort(), this.defaultTimeout)
-
                 const response = await fetch(`${this.baseUrl}/chat/completions`, {
                     method: "POST",
+                    redirect: "error",
                     headers: {
                         "Authorization": `Bearer ${apiKey}`,
                         "Content-Type": "application/json",
@@ -341,97 +426,137 @@ class OpenRouterProvider implements AIProvider {
                     signal: controller.signal,
                 })
 
-                clearTimeout(timeoutId)
+                if (response.status === 401) {
+                    this.rejectedKeys.add(apiKey)
+                    await response.body?.cancel()
+                    lastKeyError = new AIProviderError("OpenRouter credentials rejected", "INVALID_CREDENTIALS", 401, false, model)
+                    await recordFailure(lastKeyError)
+                    if (rotations < maxRotations) {
+                        rotations++
+                        transportAttempts--
+                        delay = 0
+                        continue
+                    }
+                    break
+                }
 
                 if (response.status === 429) {
-                    const errorText = await response.text().catch(() => "")
+                    const errorText = await readProviderText(response)
 
                     // Daily/free-tier quota is tracked per key, so retire this key
                     // and immediately retry with the next one instead of failing.
                     if (/per[- ]day|free-models-per-day|quota|insufficient/i.test(errorText)) {
                         this.exhaustedKeys.add(apiKey)
-                        lastQuotaError = new AIProviderError(
-                            `OpenRouter quota exceeded: ${errorText.slice(0, 200)}`,
+                        lastKeyError = new AIProviderError(
+                            "OpenRouter quota exceeded",
                             "QUOTA_EXCEEDED",
                             429,
                             false,
                             model
                         )
-                        console.warn(`[AI] Key ${this.maskKey(apiKey)} hit its daily quota (${this.exhaustedKeys.size}/${this.apiKeys.length} exhausted); rotating`)
+                        await recordFailure(lastKeyError)
+                        console.warn(`[AI] Daily quota reached (${this.exhaustedKeys.size}/${this.apiKeys.length} keys exhausted); rotating`)
 
                         if (rotations < maxRotations) {
                             rotations++
-                            attempt-- // not a real attempt - swap keys and try again
+                            transportAttempts-- // not a real attempt - swap keys and try again
+                            delay = 0
                             continue
                         }
                         break
                     }
 
-                    const retryAfter = response.headers.get("Retry-After")
-                    const delay = retryAfter ? parseInt(retryAfter) * 1000 : baseDelay * Math.pow(2, attempt - 1)
-                    console.warn(`[AI] Rate limited, waiting ${Math.min(delay, 10000)}ms before retry ${attempt}/${maxAttempts}`)
-                    await this.sleep(Math.min(delay, 10000))
+                    await recordFailure(new AIProviderError("OpenRouter rate limited", "RATE_LIMITED", 429, true, model))
+                    delay = this.retryDelay(response.headers.get("Retry-After"), baseDelay * Math.pow(2, transportAttempts - 1))
+                    if (transportAttempts < maxAttempts) console.warn(`[AI] Rate limited, waiting ${delay}ms before retry ${transportAttempts}/${maxAttempts}`)
                     continue
                 }
 
                 if (response.status >= 500) {
-                    if (attempt < maxAttempts) {
-                        const delay = baseDelay * Math.pow(2, attempt - 1)
-                        console.warn(`[AI] Server error ${response.status}, retry ${attempt}/${maxAttempts} in ${delay}ms`)
-                        await this.sleep(delay)
+                    if (transportAttempts < maxAttempts) {
+                        await response.body?.cancel()
+                        await recordFailure(new AIProviderError(`OpenRouter upstream unavailable`, "SERVER_ERROR", response.status, true, model))
+                        delay = baseDelay * Math.pow(2, transportAttempts - 1)
+                        console.warn(`[AI] Server error ${response.status}, retry ${transportAttempts}/${maxAttempts} in ${delay}ms`)
                         continue
                     }
                 }
 
                 if (!response.ok) {
-                    const errorText = await response.text()
-                    throw new AIProviderError(
-                        `OpenRouter error: ${response.status} - ${errorText}`,
+                    await response.body?.cancel()
+                    const error = new AIProviderError(
+                        `OpenRouter error: HTTP ${response.status}`,
                         "API_ERROR",
                         response.status,
                         response.status >= 500 || response.status === 429,
                         model
                     )
+                    await recordFailure(error)
+                    throw error
                 }
 
-                return response
+                transferred = true
+                return { response, dispose: () => { clearTimeout(timeoutId); controller.abort() } }
             } catch (error) {
-                if (error instanceof AIProviderError) throw error
+                if (error instanceof AIProviderError) {
+                    await recordFailure(error)
+                    throw error
+                }
 
                 if (error instanceof DOMException && error.name === "AbortError") {
-                    throw new AIProviderError(
+                    const timeout = new AIProviderError(
                         "Request timeout",
                         "TIMEOUT",
                         408,
                         true,
                         model
                     )
+                    await recordFailure(timeout)
+                    throw timeout
                 }
 
-                if (attempt < maxAttempts) {
-                    const delay = baseDelay * Math.pow(2, attempt - 1)
-                    console.warn(`[AI] Network error, retry ${attempt}/${maxAttempts} in ${delay}ms: ${error}`)
-                    await this.sleep(delay)
+                if (transportAttempts < maxAttempts) {
+                    await recordFailure(error)
+                    delay = baseDelay * Math.pow(2, transportAttempts - 1)
+                    console.warn(`[AI] Network error, retry ${transportAttempts}/${maxAttempts} in ${delay}ms`)
                     continue
                 }
 
-                throw new AIProviderError(
-                    `Network error: ${error}`,
+                const networkError = new AIProviderError(
+                    "Provider network error",
                     "NETWORK_ERROR",
                     undefined,
                     true,
                     model
                 )
+                await recordFailure(networkError)
+                throw networkError
+            } finally {
+                if (!transferred) { clearTimeout(timeoutId); controller.abort() }
             }
         }
 
-        if (lastQuotaError) throw lastQuotaError
-
+        // Proven credential state outranks a spent budget: if every key was rejected or
+        // drained, that is the actionable diagnosis even when the ceiling stopped us early.
         if (this.apiKeys.length > 0 && !this.hasAvailableKey()) {
+            if (lastKeyError) throw lastKeyError
+            if (this.rejectedKeys.size) throw new AIProviderError("OpenRouter credentials unavailable", "INVALID_CREDENTIALS", 401, false, model)
             throw new AIProviderError(
                 `OpenRouter quota exceeded: all ${this.apiKeys.length} API keys exhausted`,
                 "QUOTA_EXCEEDED",
                 429,
+                false,
+                model
+            )
+        }
+
+        // Reaching the ceiling is the reason we stopped when a budget is being tracked;
+        // "max retries" would describe a transport loop that still had attempts in hand.
+        if (budgetExhausted || (attempt && attempt.attempts >= MAX_OUTBOUND_ATTEMPTS_PER_CALL)) {
+            throw new AIProviderError(
+                `Outbound attempt budget exhausted (${MAX_OUTBOUND_ATTEMPTS_PER_CALL} network attempts for this request)`,
+                "ATTEMPT_BUDGET_EXHAUSTED",
+                undefined,
                 false,
                 model
             )
@@ -446,8 +571,26 @@ class OpenRouterProvider implements AIProvider {
         )
     }
 
-    private sleep(ms: number): Promise<void> {
-        return new Promise(resolve => setTimeout(resolve, ms))
+    private recordAttempt(attempt: InferenceAttemptContext | undefined, telemetry: ModelAttemptTelemetry): Promise<void> {
+        return attempt ? recordModelAttempt(attempt, telemetry) : Promise.resolve()
+    }
+
+    private retryDelay(retryAfter: string | null, fallback: number): number {
+        const value = retryAfter?.trim() ?? ""
+        if (/^\d+$/.test(value)) return Math.min(Number(value), 10) * 1000
+        const date = /^[A-Za-z]{3,9}, /.test(value) ? Date.parse(value) : NaN
+        return Number.isFinite(date) ? Math.min(10000, Math.max(0, date - Date.now())) : fallback
+    }
+
+    private async sleep(ms: number, assertActive?: () => Promise<void>): Promise<void> {
+        let remaining = Number.isFinite(ms) ? Math.min(10000, Math.max(0, ms)) : 1000
+        await assertActive?.()
+        while (remaining > 0) {
+            const chunk = Math.min(remaining, 1000)
+            await new Promise(resolve => setTimeout(resolve, chunk))
+            remaining -= chunk
+            await assertActive?.()
+        }
     }
 
     private logRequest(model: string, tokens: number, latency: number, success: boolean, error?: string): void {

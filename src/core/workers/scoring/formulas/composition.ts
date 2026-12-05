@@ -1,7 +1,7 @@
 import type { CandidateData } from "#/core/types.ts";
 import { scoreCompetition } from "./competition";
 import { scoreMarket } from "./market";
-import { round } from "./normalizers";
+import { clampUnit, round } from "./normalizers";
 import { scoreProblem } from "./problem";
 import { scoreTiming } from "./timing";
 
@@ -28,10 +28,10 @@ export interface CompositeResult {
 }
 
 export function computeComposite(candidate: CandidateData): CompositeResult {
-    const problemScore = scoreProblem(candidate)
-    const competitionScore = scoreCompetition(candidate)
-    const marketScore = scoreMarket(candidate)
-    const timingScore = scoreTiming(candidate)
+    const problemScore = clampUnit(scoreProblem(candidate))
+    const competitionScore = clampUnit(scoreCompetition(candidate))
+    const marketScore = clampUnit(scoreMarket(candidate))
+    const timingScore = clampUnit(scoreTiming(candidate))
 
     const weight = COMPOSITE_WEIGHTS
 

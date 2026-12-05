@@ -4,12 +4,14 @@ import type {ClusterLabelingResult} from "#/core/types.ts";
 import { prisma } from "#/db.ts";
 import type { PhaseContext } from "../context";
 import { loadPhaseOutput, updatePhase } from "../phase-tracker";
+import { ClusteringSchema } from "../../ai/tasks/cluster-labelling";
+import { UnrecoverableError } from "bullmq";
 
-export async function runClustering(context: PhaseContext) {
+export async function runClustering(context: PhaseContext): Promise<ClusterLabelingResult> {
     const { jobId, isDone } = context
 
     if (isDone("PROBLEM_CLUSTER_SYNTHESIS")) {
-        return loadPhaseOutput(jobId, "PROBLEM_CLUSTER_SYNTHESIS")
+        return loadPhaseOutput(jobId, "PROBLEM_CLUSTER_SYNTHESIS", ClusteringSchema)
     }
 
     await context.progress("PROBLEM_CLUSTER_SYNTHESIS", "Clustering and labelling problems...")
@@ -42,7 +44,13 @@ export async function runClustering(context: PhaseContext) {
         }
     })
 
-    // TODO: Local Embeddings
+    // TODO: Restore semantic clustering, persisted clusters and real signal
+    // membership. AI labels alone must not invent the missing cluster rows.
+    if (signals.length === 0 || signals.some(signal => signal.clusterId === null)) {
+        const errorMessage = "Original problem clustering not available; persisted evidence clusters and signal membership restoration are pending."
+        await updatePhase(jobId, "PROBLEM_CLUSTER_SYNTHESIS", "FAILED", { errorMessage })
+        throw new UnrecoverableError(errorMessage)
+    }
 
     const aiJob = await enqueueAITask({
         jobId,
@@ -52,16 +60,26 @@ export async function runClustering(context: PhaseContext) {
         }
     })
 
-    const result = (await aiJob.waitUntilFinished(aiQueueEvents, AI_CALL_TIMEOUT_MS)) as ClusterLabelingResult
+    const result = ClusteringSchema.parse(await aiJob.waitUntilFinished(aiQueueEvents, AI_CALL_TIMEOUT_MS))
+    const existingClusterIds = new Set(signals.map(signal => signal.clusterId))
+    if (result.clusters.length === 0 || result.clusters.some(cluster => !existingClusterIds.has(cluster.clusterId))) {
+        throw new UnrecoverableError(`Clustering returned missing or unknown evidence clusters for job ${jobId}`)
+    }
 
     await prisma.$transaction(async (transaction) => {
-        await Promise.all(result.clusters.map((cluster) => {
+        await Promise.all(result.clusters.map(async (cluster) => {
             const isTop = cluster.clusterId === result.clusters[0].clusterId
+            const existing = await transaction.ideaCandidate.findFirst({
+                where: { jobId, clusterId: cluster.clusterId },
+                select: { id: true }
+            })
+            const candidateId = existing?.id ?? `candidate-${cluster.clusterId}`
 
             return Promise.all([
                 transaction.signalCluster.update({
                     where: {
-                        id: cluster.clusterId
+                        id: cluster.clusterId,
+                        jobId
                     },
                     data: {
                         label: cluster.label,
@@ -74,9 +92,11 @@ export async function runClustering(context: PhaseContext) {
                 }),
                 transaction.ideaCandidate.upsert({
                     where: {
-                        clusterId: cluster.clusterId
+                        id: candidateId,
+                        jobId
                     },
                     create: {
+                        id: candidateId,
                         jobId,
                         clusterId: cluster.clusterId,
                         problemLabel: cluster.label,

@@ -16,8 +16,13 @@ let _pub: Redis | null = null
 let _sub: Redis | null = null
 const _dedicated: Array<Redis> = []
 
-function make(label: string): Redis {
-    const connection = new IORedis(serverEnv.REDIS_CONNECTION_STRING, BASE_OPTIONS)
+function make(label: string, blocking = false): Redis {
+    const connection = new IORedis(serverEnv.REDIS_CONNECTION_STRING, {
+        ...BASE_OPTIONS,
+        maxRetriesPerRequest: blocking ? null : 1,
+        enableOfflineQueue: true,
+        ...(blocking ? {} : { commandTimeout: 10_000 }),
+    })
     connection.on("error", (error) => console.error(`[REDIS:${label}`, error.message))
     connection.on("connect", () => console.log(`[REDIS:${label} connected`))
     connection.on("reconnecting", () => console.warn(`[REDIS:${label} reconnecting...`))
@@ -26,13 +31,13 @@ function make(label: string): Redis {
 }
 
 export function createDedicatedConnection(label: string): Redis {
-    const connection = make(`dedicated:${label}`)
+    const connection = make(`dedicated:${label}`, true)
     _dedicated.push(connection)
 
     return connection
 }
 
-export const getWorkerConnection = () => _worker ??= make("worker")
+export const getWorkerConnection = () => _worker ??= make("worker", true)
 export const getUtilityConnection = () => _utility ??= make("utility")
 export const getPubConnection = () => _pub ??= make("pub")
 export const getSubConnection = () => _sub ??= make("sub")

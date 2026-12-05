@@ -1,6 +1,13 @@
 import { prisma } from "#/db.ts";
 import type { PhaseContext } from "../context";
-import { updatePhase } from "../phase-tracker";
+import { updatePhase, loadPhaseOutput } from "../phase-tracker";
+import { z } from "zod";
+
+const PreflightSchema = z.object({
+    cacheHit: z.boolean(),
+    cacheJobId: z.string().optional(),
+    servedFromCache: z.boolean()
+});
 
 export interface PreflightResult {
     cacheHit: boolean;
@@ -12,19 +19,7 @@ export async function runPreflight(context: PhaseContext): Promise<PreflightResu
     const { jobId, topicHash, tier, isDone } = context
 
     if (isDone("PREFLIGHT")) {
-        const row = await prisma.jobPhase.findUnique({
-            where: {
-                jobId_phase: {
-                    jobId,
-                    phase: "PREFLIGHT"
-                }
-            },
-            select: {
-                output: true
-            }
-        })
-
-        return (row?.output as PreflightResult) ?? { cacheHit: false, servedFromCache: false }
+        return loadPhaseOutput(jobId, "PREFLIGHT", PreflightSchema)
     }
 
     await context.progress("PREFLIGHT", "Checking topic cache...")

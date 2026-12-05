@@ -47,6 +47,7 @@ export type ResearchJobMinAggregateOutputType = {
   userId: string | null
   question: string | null
   questionHash: string | null
+  requestKey: string | null
   depth: $Enums.ResearchDepth | null
   maxIterations: number | null
   maxSources: number | null
@@ -56,6 +57,7 @@ export type ResearchJobMinAggregateOutputType = {
   iterationsDone: number | null
   creditsUsed: number | null
   errorMessage: string | null
+  failureCode: $Enums.ResearchFailureCode | null
   createdAt: Date | null
   updatedAt: Date | null
   completedAt: Date | null
@@ -66,6 +68,7 @@ export type ResearchJobMaxAggregateOutputType = {
   userId: string | null
   question: string | null
   questionHash: string | null
+  requestKey: string | null
   depth: $Enums.ResearchDepth | null
   maxIterations: number | null
   maxSources: number | null
@@ -75,6 +78,7 @@ export type ResearchJobMaxAggregateOutputType = {
   iterationsDone: number | null
   creditsUsed: number | null
   errorMessage: string | null
+  failureCode: $Enums.ResearchFailureCode | null
   createdAt: Date | null
   updatedAt: Date | null
   completedAt: Date | null
@@ -85,6 +89,7 @@ export type ResearchJobCountAggregateOutputType = {
   userId: number
   question: number
   questionHash: number
+  requestKey: number
   depth: number
   maxIterations: number
   maxSources: number
@@ -92,9 +97,12 @@ export type ResearchJobCountAggregateOutputType = {
   status: number
   currentStage: number
   plan: number
+  constraints: number
+  phaseState: number
   iterationsDone: number
   creditsUsed: number
   errorMessage: number
+  failureCode: number
   createdAt: number
   updatedAt: number
   completedAt: number
@@ -123,6 +131,7 @@ export type ResearchJobMinAggregateInputType = {
   userId?: true
   question?: true
   questionHash?: true
+  requestKey?: true
   depth?: true
   maxIterations?: true
   maxSources?: true
@@ -132,6 +141,7 @@ export type ResearchJobMinAggregateInputType = {
   iterationsDone?: true
   creditsUsed?: true
   errorMessage?: true
+  failureCode?: true
   createdAt?: true
   updatedAt?: true
   completedAt?: true
@@ -142,6 +152,7 @@ export type ResearchJobMaxAggregateInputType = {
   userId?: true
   question?: true
   questionHash?: true
+  requestKey?: true
   depth?: true
   maxIterations?: true
   maxSources?: true
@@ -151,6 +162,7 @@ export type ResearchJobMaxAggregateInputType = {
   iterationsDone?: true
   creditsUsed?: true
   errorMessage?: true
+  failureCode?: true
   createdAt?: true
   updatedAt?: true
   completedAt?: true
@@ -161,6 +173,7 @@ export type ResearchJobCountAggregateInputType = {
   userId?: true
   question?: true
   questionHash?: true
+  requestKey?: true
   depth?: true
   maxIterations?: true
   maxSources?: true
@@ -168,9 +181,12 @@ export type ResearchJobCountAggregateInputType = {
   status?: true
   currentStage?: true
   plan?: true
+  constraints?: true
+  phaseState?: true
   iterationsDone?: true
   creditsUsed?: true
   errorMessage?: true
+  failureCode?: true
   createdAt?: true
   updatedAt?: true
   completedAt?: true
@@ -268,6 +284,7 @@ export type ResearchJobGroupByOutputType = {
   userId: string
   question: string
   questionHash: string
+  requestKey: string | null
   depth: $Enums.ResearchDepth
   maxIterations: number
   maxSources: number
@@ -275,9 +292,12 @@ export type ResearchJobGroupByOutputType = {
   status: $Enums.ResearchStatus
   currentStage: string | null
   plan: runtime.JsonValue | null
+  constraints: runtime.JsonValue | null
+  phaseState: runtime.JsonValue | null
   iterationsDone: number
   creditsUsed: number
   errorMessage: string | null
+  failureCode: $Enums.ResearchFailureCode | null
   createdAt: Date
   updatedAt: Date
   completedAt: Date | null
@@ -311,6 +331,7 @@ export type ResearchJobWhereInput = {
   userId?: Prisma.StringFilter<"ResearchJob"> | string
   question?: Prisma.StringFilter<"ResearchJob"> | string
   questionHash?: Prisma.StringFilter<"ResearchJob"> | string
+  requestKey?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
   depth?: Prisma.EnumResearchDepthFilter<"ResearchJob"> | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFilter<"ResearchJob"> | number
   maxSources?: Prisma.IntFilter<"ResearchJob"> | number
@@ -318,9 +339,12 @@ export type ResearchJobWhereInput = {
   status?: Prisma.EnumResearchStatusFilter<"ResearchJob"> | $Enums.ResearchStatus
   currentStage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
   plan?: Prisma.JsonNullableFilter<"ResearchJob">
+  constraints?: Prisma.JsonNullableFilter<"ResearchJob">
+  phaseState?: Prisma.JsonNullableFilter<"ResearchJob">
   iterationsDone?: Prisma.IntFilter<"ResearchJob"> | number
   creditsUsed?: Prisma.IntFilter<"ResearchJob"> | number
   errorMessage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
+  failureCode?: Prisma.EnumResearchFailureCodeNullableFilter<"ResearchJob"> | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   completedAt?: Prisma.DateTimeNullableFilter<"ResearchJob"> | Date | string | null
@@ -337,6 +361,7 @@ export type ResearchJobOrderByWithRelationInput = {
   userId?: Prisma.SortOrder
   question?: Prisma.SortOrder
   questionHash?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrderInput | Prisma.SortOrder
   depth?: Prisma.SortOrder
   maxIterations?: Prisma.SortOrder
   maxSources?: Prisma.SortOrder
@@ -344,9 +369,12 @@ export type ResearchJobOrderByWithRelationInput = {
   status?: Prisma.SortOrder
   currentStage?: Prisma.SortOrderInput | Prisma.SortOrder
   plan?: Prisma.SortOrderInput | Prisma.SortOrder
+  constraints?: Prisma.SortOrderInput | Prisma.SortOrder
+  phaseState?: Prisma.SortOrderInput | Prisma.SortOrder
   iterationsDone?: Prisma.SortOrder
   creditsUsed?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  failureCode?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -360,12 +388,13 @@ export type ResearchJobOrderByWithRelationInput = {
 
 export type ResearchJobWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  questionHash?: string
+  requestKey?: string
   AND?: Prisma.ResearchJobWhereInput | Prisma.ResearchJobWhereInput[]
   OR?: Prisma.ResearchJobWhereInput[]
   NOT?: Prisma.ResearchJobWhereInput | Prisma.ResearchJobWhereInput[]
   userId?: Prisma.StringFilter<"ResearchJob"> | string
   question?: Prisma.StringFilter<"ResearchJob"> | string
+  questionHash?: Prisma.StringFilter<"ResearchJob"> | string
   depth?: Prisma.EnumResearchDepthFilter<"ResearchJob"> | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFilter<"ResearchJob"> | number
   maxSources?: Prisma.IntFilter<"ResearchJob"> | number
@@ -373,9 +402,12 @@ export type ResearchJobWhereUniqueInput = Prisma.AtLeast<{
   status?: Prisma.EnumResearchStatusFilter<"ResearchJob"> | $Enums.ResearchStatus
   currentStage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
   plan?: Prisma.JsonNullableFilter<"ResearchJob">
+  constraints?: Prisma.JsonNullableFilter<"ResearchJob">
+  phaseState?: Prisma.JsonNullableFilter<"ResearchJob">
   iterationsDone?: Prisma.IntFilter<"ResearchJob"> | number
   creditsUsed?: Prisma.IntFilter<"ResearchJob"> | number
   errorMessage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
+  failureCode?: Prisma.EnumResearchFailureCodeNullableFilter<"ResearchJob"> | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   completedAt?: Prisma.DateTimeNullableFilter<"ResearchJob"> | Date | string | null
@@ -385,13 +417,14 @@ export type ResearchJobWhereUniqueInput = Prisma.AtLeast<{
   evidence?: Prisma.EvidenceListRelationFilter
   findings?: Prisma.ResearchFindingListRelationFilter
   report?: Prisma.XOR<Prisma.ResearchReportNullableScalarRelationFilter, Prisma.ResearchReportWhereInput> | null
-}, "id" | "questionHash">
+}, "id" | "requestKey">
 
 export type ResearchJobOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   question?: Prisma.SortOrder
   questionHash?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrderInput | Prisma.SortOrder
   depth?: Prisma.SortOrder
   maxIterations?: Prisma.SortOrder
   maxSources?: Prisma.SortOrder
@@ -399,9 +432,12 @@ export type ResearchJobOrderByWithAggregationInput = {
   status?: Prisma.SortOrder
   currentStage?: Prisma.SortOrderInput | Prisma.SortOrder
   plan?: Prisma.SortOrderInput | Prisma.SortOrder
+  constraints?: Prisma.SortOrderInput | Prisma.SortOrder
+  phaseState?: Prisma.SortOrderInput | Prisma.SortOrder
   iterationsDone?: Prisma.SortOrder
   creditsUsed?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  failureCode?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -420,6 +456,7 @@ export type ResearchJobScalarWhereWithAggregatesInput = {
   userId?: Prisma.StringWithAggregatesFilter<"ResearchJob"> | string
   question?: Prisma.StringWithAggregatesFilter<"ResearchJob"> | string
   questionHash?: Prisma.StringWithAggregatesFilter<"ResearchJob"> | string
+  requestKey?: Prisma.StringNullableWithAggregatesFilter<"ResearchJob"> | string | null
   depth?: Prisma.EnumResearchDepthWithAggregatesFilter<"ResearchJob"> | $Enums.ResearchDepth
   maxIterations?: Prisma.IntWithAggregatesFilter<"ResearchJob"> | number
   maxSources?: Prisma.IntWithAggregatesFilter<"ResearchJob"> | number
@@ -427,9 +464,12 @@ export type ResearchJobScalarWhereWithAggregatesInput = {
   status?: Prisma.EnumResearchStatusWithAggregatesFilter<"ResearchJob"> | $Enums.ResearchStatus
   currentStage?: Prisma.StringNullableWithAggregatesFilter<"ResearchJob"> | string | null
   plan?: Prisma.JsonNullableWithAggregatesFilter<"ResearchJob">
+  constraints?: Prisma.JsonNullableWithAggregatesFilter<"ResearchJob">
+  phaseState?: Prisma.JsonNullableWithAggregatesFilter<"ResearchJob">
   iterationsDone?: Prisma.IntWithAggregatesFilter<"ResearchJob"> | number
   creditsUsed?: Prisma.IntWithAggregatesFilter<"ResearchJob"> | number
   errorMessage?: Prisma.StringNullableWithAggregatesFilter<"ResearchJob"> | string | null
+  failureCode?: Prisma.EnumResearchFailureCodeNullableWithAggregatesFilter<"ResearchJob"> | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ResearchJob"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"ResearchJob"> | Date | string
   completedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"ResearchJob"> | Date | string | null
@@ -439,6 +479,7 @@ export type ResearchJobCreateInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -446,9 +487,12 @@ export type ResearchJobCreateInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -465,6 +509,7 @@ export type ResearchJobUncheckedCreateInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -472,9 +517,12 @@ export type ResearchJobUncheckedCreateInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -489,6 +537,7 @@ export type ResearchJobUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -496,9 +545,12 @@ export type ResearchJobUpdateInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -515,6 +567,7 @@ export type ResearchJobUncheckedUpdateInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -522,9 +575,12 @@ export type ResearchJobUncheckedUpdateInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -540,6 +596,7 @@ export type ResearchJobCreateManyInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -547,9 +604,12 @@ export type ResearchJobCreateManyInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -559,6 +619,7 @@ export type ResearchJobUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -566,9 +627,12 @@ export type ResearchJobUpdateManyMutationInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -579,6 +643,7 @@ export type ResearchJobUncheckedUpdateManyInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -586,9 +651,12 @@ export type ResearchJobUncheckedUpdateManyInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -609,6 +677,7 @@ export type ResearchJobCountOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   question?: Prisma.SortOrder
   questionHash?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
   depth?: Prisma.SortOrder
   maxIterations?: Prisma.SortOrder
   maxSources?: Prisma.SortOrder
@@ -616,9 +685,12 @@ export type ResearchJobCountOrderByAggregateInput = {
   status?: Prisma.SortOrder
   currentStage?: Prisma.SortOrder
   plan?: Prisma.SortOrder
+  constraints?: Prisma.SortOrder
+  phaseState?: Prisma.SortOrder
   iterationsDone?: Prisma.SortOrder
   creditsUsed?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  failureCode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
@@ -637,6 +709,7 @@ export type ResearchJobMaxOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   question?: Prisma.SortOrder
   questionHash?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
   depth?: Prisma.SortOrder
   maxIterations?: Prisma.SortOrder
   maxSources?: Prisma.SortOrder
@@ -646,6 +719,7 @@ export type ResearchJobMaxOrderByAggregateInput = {
   iterationsDone?: Prisma.SortOrder
   creditsUsed?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  failureCode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
@@ -656,6 +730,7 @@ export type ResearchJobMinOrderByAggregateInput = {
   userId?: Prisma.SortOrder
   question?: Prisma.SortOrder
   questionHash?: Prisma.SortOrder
+  requestKey?: Prisma.SortOrder
   depth?: Prisma.SortOrder
   maxIterations?: Prisma.SortOrder
   maxSources?: Prisma.SortOrder
@@ -665,6 +740,7 @@ export type ResearchJobMinOrderByAggregateInput = {
   iterationsDone?: Prisma.SortOrder
   creditsUsed?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  failureCode?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   completedAt?: Prisma.SortOrder
@@ -731,6 +807,10 @@ export type EnumResearchDepthFieldUpdateOperationsInput = {
 
 export type EnumResearchStatusFieldUpdateOperationsInput = {
   set?: $Enums.ResearchStatus
+}
+
+export type NullableEnumResearchFailureCodeFieldUpdateOperationsInput = {
+  set?: $Enums.ResearchFailureCode | null
 }
 
 export type ResearchJobCreateNestedOneWithoutSourcesInput = {
@@ -807,6 +887,7 @@ export type ResearchJobCreateWithoutUserInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -814,9 +895,12 @@ export type ResearchJobCreateWithoutUserInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -831,6 +915,7 @@ export type ResearchJobUncheckedCreateWithoutUserInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -838,9 +923,12 @@ export type ResearchJobUncheckedCreateWithoutUserInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -885,6 +973,7 @@ export type ResearchJobScalarWhereInput = {
   userId?: Prisma.StringFilter<"ResearchJob"> | string
   question?: Prisma.StringFilter<"ResearchJob"> | string
   questionHash?: Prisma.StringFilter<"ResearchJob"> | string
+  requestKey?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
   depth?: Prisma.EnumResearchDepthFilter<"ResearchJob"> | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFilter<"ResearchJob"> | number
   maxSources?: Prisma.IntFilter<"ResearchJob"> | number
@@ -892,9 +981,12 @@ export type ResearchJobScalarWhereInput = {
   status?: Prisma.EnumResearchStatusFilter<"ResearchJob"> | $Enums.ResearchStatus
   currentStage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
   plan?: Prisma.JsonNullableFilter<"ResearchJob">
+  constraints?: Prisma.JsonNullableFilter<"ResearchJob">
+  phaseState?: Prisma.JsonNullableFilter<"ResearchJob">
   iterationsDone?: Prisma.IntFilter<"ResearchJob"> | number
   creditsUsed?: Prisma.IntFilter<"ResearchJob"> | number
   errorMessage?: Prisma.StringNullableFilter<"ResearchJob"> | string | null
+  failureCode?: Prisma.EnumResearchFailureCodeNullableFilter<"ResearchJob"> | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"ResearchJob"> | Date | string
   completedAt?: Prisma.DateTimeNullableFilter<"ResearchJob"> | Date | string | null
@@ -904,6 +996,7 @@ export type ResearchJobCreateWithoutSourcesInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -911,9 +1004,12 @@ export type ResearchJobCreateWithoutSourcesInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -929,6 +1025,7 @@ export type ResearchJobUncheckedCreateWithoutSourcesInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -936,9 +1033,12 @@ export type ResearchJobUncheckedCreateWithoutSourcesInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -968,6 +1068,7 @@ export type ResearchJobUpdateWithoutSourcesInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -975,9 +1076,12 @@ export type ResearchJobUpdateWithoutSourcesInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -993,6 +1097,7 @@ export type ResearchJobUncheckedUpdateWithoutSourcesInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1000,9 +1105,12 @@ export type ResearchJobUncheckedUpdateWithoutSourcesInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1016,6 +1124,7 @@ export type ResearchJobCreateWithoutDocumentsInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1023,9 +1132,12 @@ export type ResearchJobCreateWithoutDocumentsInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1041,6 +1153,7 @@ export type ResearchJobUncheckedCreateWithoutDocumentsInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1048,9 +1161,12 @@ export type ResearchJobUncheckedCreateWithoutDocumentsInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1080,6 +1196,7 @@ export type ResearchJobUpdateWithoutDocumentsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1087,9 +1204,12 @@ export type ResearchJobUpdateWithoutDocumentsInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1105,6 +1225,7 @@ export type ResearchJobUncheckedUpdateWithoutDocumentsInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1112,9 +1233,12 @@ export type ResearchJobUncheckedUpdateWithoutDocumentsInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1128,6 +1252,7 @@ export type ResearchJobCreateWithoutEvidenceInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1135,9 +1260,12 @@ export type ResearchJobCreateWithoutEvidenceInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1153,6 +1281,7 @@ export type ResearchJobUncheckedCreateWithoutEvidenceInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1160,9 +1289,12 @@ export type ResearchJobUncheckedCreateWithoutEvidenceInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1192,6 +1324,7 @@ export type ResearchJobUpdateWithoutEvidenceInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1199,9 +1332,12 @@ export type ResearchJobUpdateWithoutEvidenceInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1217,6 +1353,7 @@ export type ResearchJobUncheckedUpdateWithoutEvidenceInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1224,9 +1361,12 @@ export type ResearchJobUncheckedUpdateWithoutEvidenceInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1240,6 +1380,7 @@ export type ResearchJobCreateWithoutFindingsInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1247,9 +1388,12 @@ export type ResearchJobCreateWithoutFindingsInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1265,6 +1409,7 @@ export type ResearchJobUncheckedCreateWithoutFindingsInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1272,9 +1417,12 @@ export type ResearchJobUncheckedCreateWithoutFindingsInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1304,6 +1452,7 @@ export type ResearchJobUpdateWithoutFindingsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1311,9 +1460,12 @@ export type ResearchJobUpdateWithoutFindingsInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1329,6 +1481,7 @@ export type ResearchJobUncheckedUpdateWithoutFindingsInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1336,9 +1489,12 @@ export type ResearchJobUncheckedUpdateWithoutFindingsInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1352,6 +1508,7 @@ export type ResearchJobCreateWithoutReportInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1359,9 +1516,12 @@ export type ResearchJobCreateWithoutReportInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1377,6 +1537,7 @@ export type ResearchJobUncheckedCreateWithoutReportInput = {
   userId: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1384,9 +1545,12 @@ export type ResearchJobUncheckedCreateWithoutReportInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1416,6 +1580,7 @@ export type ResearchJobUpdateWithoutReportInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1423,9 +1588,12 @@ export type ResearchJobUpdateWithoutReportInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1441,6 +1609,7 @@ export type ResearchJobUncheckedUpdateWithoutReportInput = {
   userId?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1448,9 +1617,12 @@ export type ResearchJobUncheckedUpdateWithoutReportInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1464,6 +1636,7 @@ export type ResearchJobCreateManyUserInput = {
   id?: string
   question: string
   questionHash: string
+  requestKey?: string | null
   depth?: $Enums.ResearchDepth
   maxIterations?: number
   maxSources?: number
@@ -1471,9 +1644,12 @@ export type ResearchJobCreateManyUserInput = {
   status?: $Enums.ResearchStatus
   currentStage?: string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: number
   creditsUsed?: number
   errorMessage?: string | null
+  failureCode?: $Enums.ResearchFailureCode | null
   createdAt?: Date | string
   updatedAt?: Date | string
   completedAt?: Date | string | null
@@ -1483,6 +1659,7 @@ export type ResearchJobUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1490,9 +1667,12 @@ export type ResearchJobUpdateWithoutUserInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1507,6 +1687,7 @@ export type ResearchJobUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1514,9 +1695,12 @@ export type ResearchJobUncheckedUpdateWithoutUserInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1531,6 +1715,7 @@ export type ResearchJobUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   question?: Prisma.StringFieldUpdateOperationsInput | string
   questionHash?: Prisma.StringFieldUpdateOperationsInput | string
+  requestKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   depth?: Prisma.EnumResearchDepthFieldUpdateOperationsInput | $Enums.ResearchDepth
   maxIterations?: Prisma.IntFieldUpdateOperationsInput | number
   maxSources?: Prisma.IntFieldUpdateOperationsInput | number
@@ -1538,9 +1723,12 @@ export type ResearchJobUncheckedUpdateManyWithoutUserInput = {
   status?: Prisma.EnumResearchStatusFieldUpdateOperationsInput | $Enums.ResearchStatus
   currentStage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   plan?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  constraints?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  phaseState?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   iterationsDone?: Prisma.IntFieldUpdateOperationsInput | number
   creditsUsed?: Prisma.IntFieldUpdateOperationsInput | number
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  failureCode?: Prisma.NullableEnumResearchFailureCodeFieldUpdateOperationsInput | $Enums.ResearchFailureCode | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   completedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -1609,6 +1797,7 @@ export type ResearchJobSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   userId?: boolean
   question?: boolean
   questionHash?: boolean
+  requestKey?: boolean
   depth?: boolean
   maxIterations?: boolean
   maxSources?: boolean
@@ -1616,9 +1805,12 @@ export type ResearchJobSelect<ExtArgs extends runtime.Types.Extensions.InternalA
   status?: boolean
   currentStage?: boolean
   plan?: boolean
+  constraints?: boolean
+  phaseState?: boolean
   iterationsDone?: boolean
   creditsUsed?: boolean
   errorMessage?: boolean
+  failureCode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   completedAt?: boolean
@@ -1636,6 +1828,7 @@ export type ResearchJobSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   question?: boolean
   questionHash?: boolean
+  requestKey?: boolean
   depth?: boolean
   maxIterations?: boolean
   maxSources?: boolean
@@ -1643,9 +1836,12 @@ export type ResearchJobSelectCreateManyAndReturn<ExtArgs extends runtime.Types.E
   status?: boolean
   currentStage?: boolean
   plan?: boolean
+  constraints?: boolean
+  phaseState?: boolean
   iterationsDone?: boolean
   creditsUsed?: boolean
   errorMessage?: boolean
+  failureCode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   completedAt?: boolean
@@ -1657,6 +1853,7 @@ export type ResearchJobSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   userId?: boolean
   question?: boolean
   questionHash?: boolean
+  requestKey?: boolean
   depth?: boolean
   maxIterations?: boolean
   maxSources?: boolean
@@ -1664,9 +1861,12 @@ export type ResearchJobSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.E
   status?: boolean
   currentStage?: boolean
   plan?: boolean
+  constraints?: boolean
+  phaseState?: boolean
   iterationsDone?: boolean
   creditsUsed?: boolean
   errorMessage?: boolean
+  failureCode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   completedAt?: boolean
@@ -1678,6 +1878,7 @@ export type ResearchJobSelectScalar = {
   userId?: boolean
   question?: boolean
   questionHash?: boolean
+  requestKey?: boolean
   depth?: boolean
   maxIterations?: boolean
   maxSources?: boolean
@@ -1685,15 +1886,18 @@ export type ResearchJobSelectScalar = {
   status?: boolean
   currentStage?: boolean
   plan?: boolean
+  constraints?: boolean
+  phaseState?: boolean
   iterationsDone?: boolean
   creditsUsed?: boolean
   errorMessage?: boolean
+  failureCode?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   completedAt?: boolean
 }
 
-export type ResearchJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "question" | "questionHash" | "depth" | "maxIterations" | "maxSources" | "maxPages" | "status" | "currentStage" | "plan" | "iterationsDone" | "creditsUsed" | "errorMessage" | "createdAt" | "updatedAt" | "completedAt", ExtArgs["result"]["researchJob"]>
+export type ResearchJobOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "question" | "questionHash" | "requestKey" | "depth" | "maxIterations" | "maxSources" | "maxPages" | "status" | "currentStage" | "plan" | "constraints" | "phaseState" | "iterationsDone" | "creditsUsed" | "errorMessage" | "failureCode" | "createdAt" | "updatedAt" | "completedAt", ExtArgs["result"]["researchJob"]>
 export type ResearchJobInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   sources?: boolean | Prisma.ResearchJob$sourcesArgs<ExtArgs>
@@ -1725,6 +1929,7 @@ export type $ResearchJobPayload<ExtArgs extends runtime.Types.Extensions.Interna
     userId: string
     question: string
     questionHash: string
+    requestKey: string | null
     depth: $Enums.ResearchDepth
     maxIterations: number
     maxSources: number
@@ -1732,9 +1937,12 @@ export type $ResearchJobPayload<ExtArgs extends runtime.Types.Extensions.Interna
     status: $Enums.ResearchStatus
     currentStage: string | null
     plan: runtime.JsonValue | null
+    constraints: runtime.JsonValue | null
+    phaseState: runtime.JsonValue | null
     iterationsDone: number
     creditsUsed: number
     errorMessage: string | null
+    failureCode: $Enums.ResearchFailureCode | null
     createdAt: Date
     updatedAt: Date
     completedAt: Date | null
@@ -2171,6 +2379,7 @@ export interface ResearchJobFieldRefs {
   readonly userId: Prisma.FieldRef<"ResearchJob", 'String'>
   readonly question: Prisma.FieldRef<"ResearchJob", 'String'>
   readonly questionHash: Prisma.FieldRef<"ResearchJob", 'String'>
+  readonly requestKey: Prisma.FieldRef<"ResearchJob", 'String'>
   readonly depth: Prisma.FieldRef<"ResearchJob", 'ResearchDepth'>
   readonly maxIterations: Prisma.FieldRef<"ResearchJob", 'Int'>
   readonly maxSources: Prisma.FieldRef<"ResearchJob", 'Int'>
@@ -2178,9 +2387,12 @@ export interface ResearchJobFieldRefs {
   readonly status: Prisma.FieldRef<"ResearchJob", 'ResearchStatus'>
   readonly currentStage: Prisma.FieldRef<"ResearchJob", 'String'>
   readonly plan: Prisma.FieldRef<"ResearchJob", 'Json'>
+  readonly constraints: Prisma.FieldRef<"ResearchJob", 'Json'>
+  readonly phaseState: Prisma.FieldRef<"ResearchJob", 'Json'>
   readonly iterationsDone: Prisma.FieldRef<"ResearchJob", 'Int'>
   readonly creditsUsed: Prisma.FieldRef<"ResearchJob", 'Int'>
   readonly errorMessage: Prisma.FieldRef<"ResearchJob", 'String'>
+  readonly failureCode: Prisma.FieldRef<"ResearchJob", 'ResearchFailureCode'>
   readonly createdAt: Prisma.FieldRef<"ResearchJob", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"ResearchJob", 'DateTime'>
   readonly completedAt: Prisma.FieldRef<"ResearchJob", 'DateTime'>

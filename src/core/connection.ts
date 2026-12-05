@@ -1,22 +1,15 @@
 import { serverEnv } from "#/env/server.ts";
 import { Redis } from "ioredis";
+import { getUtilityConnection } from "./redis";
 
-const connectionString = serverEnv.REDIS_CONNECTION_STRING
+export const connection = getUtilityConnection()
 
-if (!connectionString) {
-    throw new Error("REDIS_CONNECTION_STRING isnot set")
+export const createSubscriber = () => {
+    const subscriber = new Redis(serverEnv.REDIS_CONNECTION_STRING, {
+        maxRetriesPerRequest: 1,
+        connectTimeout: 10_000,
+        retryStrategy: (times) => times > 10 ? null : Math.min(times * 200, 3000),
+    })
+    subscriber.on("error", (error) => console.error("[REDIS:subscriber]", error.message))
+    return subscriber
 }
-
-const redisOptions = connectionString.startsWith("rediss://")
-    ? { tls: { rejectUnauthorized: false } }
-    : {}
-
-export const connection = new Redis(connectionString, {
-    maxRetriesPerRequest: null,
-    ...redisOptions
-})
-
-export const createSubscriber = () => new Redis(connectionString, {
-    maxRetriesPerRequest: null,
-    ...redisOptions
-})

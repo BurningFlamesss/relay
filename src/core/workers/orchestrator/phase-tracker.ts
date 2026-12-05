@@ -1,8 +1,14 @@
 import type { PhaseType } from "#/core/types.ts";
 import { prisma } from "#/db.ts";
+import { Prisma } from "#/generated/prisma/client.ts";
+import { z } from "zod";
 
 export async function updatePhase(jobId: string, phase: PhaseType, status: "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED", options?: { output?: unknown; errorMessage?: string; summary?: string; }): Promise<void> {
     const now = new Date()
+    // Serialize dates/optional fields as JSON and validate rather than casting
+    // arbitrary unknown data into Prisma's JSON input type.
+    const value = options?.output === undefined ? undefined : z.json().parse(JSON.parse(JSON.stringify(options.output)))
+    const output = value === null ? Prisma.JsonNull : value
 
     await prisma.jobPhase.upsert({
         where: {
@@ -14,7 +20,7 @@ export async function updatePhase(jobId: string, phase: PhaseType, status: "RUNN
             jobId,
             phase,
             status,
-            output: options?.output,
+            output,
             errorMessage: options?.errorMessage,
             summary: options?.summary,
             startedAt: status === "RUNNING" ? now : undefined,
@@ -22,7 +28,7 @@ export async function updatePhase(jobId: string, phase: PhaseType, status: "RUNN
         },
         update: {
             status,
-            output: options?.output !== undefined ? (options.output) : undefined,
+            output,
             errorMessage: options?.errorMessage,
             summary: options?.summary,
             completedAt: status !== "RUNNING" ? now : undefined
@@ -46,7 +52,7 @@ export async function loadCompletedPhases(jobId: string): Promise<Set<PhaseType>
     return new Set(rows.map((row) => row.phase))
 }
 
-export async function loadPhaseOutput(jobId: string, phase: PhaseType) {
+export async function loadPhaseOutput<T>(jobId: string, phase: PhaseType, schema: z.ZodType<T>): Promise<T> {
     const row = await prisma.jobPhase.findUnique({
         where: {
             jobId_phase: {
@@ -62,5 +68,5 @@ export async function loadPhaseOutput(jobId: string, phase: PhaseType) {
         throw new Error(`Checkpoint resume failed: phase ${phase} has no saved output for job ${jobId}`)
     }
 
-    return row.output
+    return schema.parse(row.output)
 }

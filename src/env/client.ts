@@ -15,9 +15,7 @@ export const clientEnv = createEnv({
     emptyStringAsUndefined: true,
 
     onValidationError(issues) {
-        console.error("Invalid Environment Variable")
-        issues.forEach(issue => console.error(`  ${issue.path?.join('.')}: ${issue.message}`))
-        process.exit(1)
+        throw new Error(`Invalid client environment: ${issues.map(issue => issue.path?.join('.')).join(', ')}`)
     },
 
 })

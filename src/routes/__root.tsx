@@ -93,7 +93,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         {/* <PostHogProvider> */}
         <GlobalProvider>
           {children}
-          <VoiceButton className="absolute bottom-0 right-0 p-4" context={voiceContext} onCommand={async (result) => await executeAll(result.command, executor)} />
+          <VoiceButton className="absolute bottom-0 right-0 p-4" context={voiceContext} onCommand={async (result) => { await executeAll(result.command, executor) }} />
         </GlobalProvider>
         <TanStackDevtools
           config={{

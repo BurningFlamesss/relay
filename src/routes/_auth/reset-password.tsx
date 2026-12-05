@@ -21,7 +21,7 @@ function RouteComponent() {
 
     const resetPasswordData = { newPassword }
 
-    const { success, data, error } = resetPasswordSchema.safeParse(resetPasswordData)
+    const { success, error } = resetPasswordSchema.safeParse(resetPasswordData)
 
     if (!success) {
       Object.values(error.flatten().fieldErrors).forEach(errors => errors.forEach(err => toast.error(err.replaceAll("string", "field"))))

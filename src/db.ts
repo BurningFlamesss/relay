@@ -5,6 +5,8 @@ import { serverEnv } from './env/server.js';
 
 const adapter = new PrismaPg({
   connectionString: serverEnv.DATABASE_URL,
+  connectionTimeoutMillis: 10_000,
+  statement_timeout: 30_000,
 })
 
 const createPrismaClient = () =>

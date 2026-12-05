@@ -41,7 +41,11 @@ export class CitationResolver {
     }
 
     async persistCitations(jobId: string, citations: CitationData[]): Promise<void> {
+        const owned = await prisma.evidence.findMany({ where: { jobId }, select: { id: true } })
+        const ids = new Set(owned.map(ev => ev.id))
+        if (citations.some(c => !ids.has(c.evidenceId))) throw new Error("Citation evidence does not belong to job")
         const citationRecords = citations.map(c => ({
+            id: `cite-${c.evidenceId}`,
             evidenceId: c.evidenceId,
             label: c.label,
             url: c.url,
@@ -58,12 +62,10 @@ export class CitationResolver {
     }
 
     async getCitationsForEvidence(evidenceIds: string[]): Promise<Citation[]> {
-        return prisma.citation.findMany({
-            where: {
-                evidenceId: { in: evidenceIds },
-            },
-            orderBy: { createdAt: "asc" },
+        const citations = await prisma.citation.findMany({
+            where: { evidenceId: { in: evidenceIds } }, orderBy: { createdAt: "asc" },
         })
+        return citations.map(c => ({ ...c, title: c.title ?? undefined, publishedAt: c.publishedAt ?? undefined, snippet: c.snippet ?? undefined }))
     }
 
     async getCitationsForJob(jobId: string): Promise<Citation[]> {
@@ -100,9 +102,9 @@ export class CitationResolver {
                 category: source.category,
                 documentCount: docCount,
                 evidenceCount: evCount,
-                relevanceScore: source.relevanceScore ?? 0.5,
-                authorityScore: source.authorityScore ?? 0.5,
-                freshnessScore: source.freshnessScore ?? 0.5,
+                relevanceScore: source.relevanceScore,
+                authorityScore: source.authorityScore,
+                freshnessScore: source.freshnessScore,
             }
         })
     }
@@ -131,7 +133,7 @@ export class CitationResolver {
         return parts.join(" • ")
     }
 
-    formatCitationInline(citation: CitationData, index: number): string {
+    formatCitationInline(_citation: CitationData, index: number): string {
         return `[${index}]`
     }
 

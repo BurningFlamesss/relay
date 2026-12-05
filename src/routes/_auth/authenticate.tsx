@@ -27,7 +27,7 @@ function RouteComponent() {
             email, password
         }
 
-        const { success, data, error } = signinSchema.safeParse(signInData)
+        const { success, error } = signinSchema.safeParse(signInData)
 
         if (!success) {
             Object.values(error.flatten().fieldErrors).forEach(errors => errors.forEach(err => toast.error(err.replaceAll("string", "field"))))
@@ -68,7 +68,7 @@ function RouteComponent() {
             name, email, password
         }
 
-        const { success, data, error } = signupSchema.safeParse(signUpData)
+        const { success, error } = signupSchema.safeParse(signUpData)
 
         if (!success) {
             Object.values(error.flatten().fieldErrors).forEach(errors => errors.forEach(err => toast.error(err.replaceAll("string", "field"))))

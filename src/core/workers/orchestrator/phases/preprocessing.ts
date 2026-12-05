@@ -1,10 +1,8 @@
 import { enqueuePreprocessingBatches, preprocessQueueEvents } from "#/core/queues.ts";
 import { prisma } from "#/db.ts";
-import { sign } from "node:crypto";
 import type { PhaseContext } from "../context";
 import { updatePhase } from "../phase-tracker";
 import { PREPROCESS_BATCH_SIZE  } from "#/core/types.ts";
-import type {PreprocessBatchResult} from "#/core/types.ts";
 import { publishProgress } from "#/core/redis.ts";
 
 export async function runPreprocessing(context: PhaseContext, newOnly = false): Promise<void> {
@@ -15,7 +13,7 @@ export async function runPreprocessing(context: PhaseContext, newOnly = false): 
     }
 
     if (!newOnly) {
-        await context.progress("SIGNAL_PREPROCESSING", "Classifying and scoring signals...")
+        await context.progress("SIGNAL_PREPROCESSING", "Applying deterministic classification rules to signals...")
         await updatePhase(jobId, "SIGNAL_PREPROCESSING", "RUNNING")
         await prisma.analysisJob.update({
             where: {
@@ -30,7 +28,7 @@ export async function runPreprocessing(context: PhaseContext, newOnly = false): 
     const signals = await prisma.signal.findMany({
         where: {
             jobId,
-            ...(newOnly ? { intentLabel: null } : {})
+            ...(newOnly ? { intensityScore: null } : {})
         },
         select: {
             id: true
@@ -47,11 +45,7 @@ export async function runPreprocessing(context: PhaseContext, newOnly = false): 
     const batchJobs = await enqueuePreprocessingBatches(jobId, signals.map(signal => signal.id), PREPROCESS_BATCH_SIZE)
 
     const results = await Promise.all(
-        batchJobs.map((job) => job.waitUntilFinished(preprocessQueueEvents, 60_000).catch((): PreprocessBatchResult => ({
-            processed: 0,
-            demandSignalsFound: 0,
-            batchIndex: -1
-        })))
+        batchJobs.map((job) => job.waitUntilFinished(preprocessQueueEvents, 60_000))
     )
 
     const totalProcessed = results.reduce((sum, result) => sum + result.processed, 0)

@@ -34,7 +34,7 @@ export interface SourceDescriptor {
     name?: string | null
 }
 
-const QUERY_STOPWORDS = new Set([
+export const QUERY_STOPWORDS = new Set([
     "what", "are", "is", "was", "were", "the", "most", "common", "about",
     "do", "does", "did", "how", "why", "which", "who", "when", "where",
     "users", "user", "people", "developers", "engineers", "customers",
@@ -181,7 +181,7 @@ export function resolveSourceCrawlTarget(
             apiParams: {
                 query: keyword,
                 limit: "25",
-                fields: "title,abstract,url,year,authors,citationCount,venue",
+                fields: "title,abstract,url,year,publicationDate,authors,citationCount,venue",
             },
         }
     }

@@ -66,7 +66,7 @@ STRUCTURE:
 - Conclusion: Balanced summary`
 
 export async function handleSynthesis(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<SynthesisResult> {
     const router = createModelRouter()
 
@@ -146,7 +146,9 @@ Generate the research report as JSON.`
     }
 }
 
-function createFallbackSynthesis(problemLabel: string, evidenceQuotes: Array<{ quote: string; source: string; intentLabel: string }>): SynthesisResult {
+// Legacy placeholder only; this is not an evidence-grounded opportunity report.
+// Admission stays disabled until the original synthesis contract is restored.
+function createFallbackSynthesis(problemLabel: string, _evidenceQuotes: Array<{ quote: string; source: string; intentLabel: string }>): SynthesisResult {
     return {
         problemStatement: problemLabel,
         targetPersona: "Researcher",

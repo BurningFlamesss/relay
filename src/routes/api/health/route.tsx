@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { prisma } from "#/db.ts"
 import { createCrawlerService } from "#/core/crawler/service.ts"
+import { getUtilityConnection } from "#/core/redis.ts"
 
 export const Route = createFileRoute('/api/health')({
     server: {
@@ -9,6 +10,7 @@ export const Route = createFileRoute('/api/health')({
                 const checks = {
                     api: "ok" as const,
                     database: "unknown" as "ok" | "error" | "unknown",
+                    redis: "unknown" as "ok" | "error" | "unknown",
                     openrouter: "unknown" as "configured" | "missing" | "unknown",
                     crawl4ai: "unknown" as "ok" | "error" | "unknown",
                 }
@@ -20,7 +22,14 @@ export const Route = createFileRoute('/api/health')({
                     checks.database = "error"
                 }
 
-                const openRouterKey = process.env.OPENROUTER_API_KEY
+                try {
+                    await getUtilityConnection().ping()
+                    checks.redis = "ok"
+                } catch {
+                    checks.redis = "error"
+                }
+
+                const openRouterKey = process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_API_KEYS
                 checks.openrouter = openRouterKey ? "configured" : "missing"
 
                 try {
@@ -38,6 +47,7 @@ export const Route = createFileRoute('/api/health')({
                     timestamp: new Date().toISOString(),
                     checks,
                 }), {
+                    status: overall === "healthy" ? 200 : 503,
                     headers: { "Content-Type": "application/json" },
                 })
             }

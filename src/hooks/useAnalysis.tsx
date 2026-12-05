@@ -36,31 +36,31 @@ const INITIAL_STATE: AnalysisState = {
 export function useAnalysis() {
     const [state, setState] = useState<AnalysisState>(INITIAL_STATE)
     const esRef = useRef<EventSource | null>(null)
+    const retryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const retryCountRef = useRef(0)
+    const generationRef = useRef(0)
+
+    const closeConnection = () => {
+        generationRef.current++
+        if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = undefined
+        esRef.current?.close()
+        esRef.current = null
+    }
 
     useEffect(() => {
-        rehydrate()
-
-        return () => esRef.current?.close()
+        void rehydrate()
+        return closeConnection
     }, [])
 
     const rehydrate = async () => {
+        const generation = generationRef.current
         try {
             const latest = await getLatestJobFn()
+            if (generation !== generationRef.current) return
 
             if (!latest) {
                 fallbackToLocalStorage()
-                return
-            }
-
-            if (latest.status === "completed") {
-                setState(prev => ({
-                    ...prev,
-                    jobId: latest.id,
-                    stage: "done",
-                    result: latest.report
-                }))
-                localStorage.removeItem("analysisJobId")
-                localStorage.removeItem("analysisStage")
                 return
             }
 
@@ -69,100 +69,71 @@ export function useAnalysis() {
                     ...prev,
                     jobId: latest.id,
                     stage: "error",
-                    error: "Previous Analysis Failed"
+                    error: latest.error ?? "Previous Analysis Failed"
                 }))
                 localStorage.removeItem("analysisJobId")
                 localStorage.removeItem("analysisStage")
                 return
             }
 
-            if (latest.status === "in_progress") {
-                setState(prev => ({
-                    ...prev,
-                    jobId: latest.id,
-                    stage: latest.lastStage,
-                }))
-                connectSSE(latest.id)
-                return
-            }
+            setState(prev => ({
+                ...prev,
+                jobId: latest.id,
+                stage: latest.lastStage,
+            }))
+            connectSSE(latest.id)
 
-        } catch (error) {
-            fallbackToLocalStorage()
+        } catch {
+            if (generation === generationRef.current) fallbackToLocalStorage()
         }
     }
 
     const connectSSE = (jobId: string) => {
         if (esRef.current) return
-
-        // esRef.current?.close()
-
+        const generation = generationRef.current
         const es = new EventSource(`/api/stream/${jobId}`)
         esRef.current = es
 
-        let retryCount = 0
-
-        es.onmessage = (e) => {
+        es.onmessage = (event) => {
+            if (generation !== generationRef.current || esRef.current !== es) return
             try {
-                const data = JSON.parse(e.data)
-                const stage: Stage = data.stage
-
-                setState(prev => ({
-                    ...prev,
-                    stage,
-                    result: data.result ?? prev.result,
-                    error: data.error ?? prev.error
-                }))
-
-                localStorage.setItem("analysisStage", stage)
-
-                if (["error", "done"].includes(data.stage)) {
-                    es.close()
-                    esRef.current = null
-                    localStorage.removeItem("analysisJobId")
-                    localStorage.removeItem("analysisStage")
+                const data = JSON.parse(event.data)
+                const stage: Stage = data.status === 'COMPLETED' ? 'done'
+                    : ['FAILED', 'CANCELLED', 'REFUNDED'].includes(data.status) ? 'error'
+                    : STAGES.includes(data.stage) ? data.stage : 'processing'
+                setState(prev => ({ ...prev, stage, result: data.result ?? prev.result, error: data.error ?? prev.error }))
+                localStorage.setItem('analysisStage', stage)
+                if (stage === 'error' || stage === 'done') {
+                    closeConnection()
+                    localStorage.removeItem('analysisJobId')
+                    localStorage.removeItem('analysisStage')
                 }
-
-            } catch (error) {
-                setState(prev => ({
-                    ...prev,
-                    stage: "error",
-                    error: "Failed to parse server response"
-                }))
-                es.close()
-                esRef.current = null
+            } catch {
+                closeConnection()
+                setState(prev => ({ ...prev, stage: 'error', error: 'Failed to parse server response' }))
             }
         }
-
         es.onerror = () => {
-            if (retryCount < 3) {
-                retryCount++
-
-                es.close()
-                esRef.current = null
-
-                setTimeout(() => connectSSE(jobId), 1000 * retryCount)
-                return
-            }
-
-            setState(prev => {
-                if (prev.stage === "done") return prev
-
-                return {
-                    ...prev,
-                    stage: "error",
-                    error: "Connection lost. Please try again"
-                }
-            })
-
+            if (generation !== generationRef.current || esRef.current !== es) return
             es.close()
             esRef.current = null
-
-            // localStorage.removeItem("analysisJobId")
-            // localStorage.removeItem("analysisStage")
+            if (retryCountRef.current < 3) {
+                retryCountRef.current++
+                retryTimerRef.current = setTimeout(() => {
+                    retryTimerRef.current = undefined
+                    if (generation === generationRef.current) connectSSE(jobId)
+                }, 1000 * retryCountRef.current)
+            } else {
+                closeConnection()
+                setState(prev => ({ ...prev, stage: 'error', error: 'Live updates disconnected. Reload to recover saved status; this is not a job failure.' }))
+            }
         }
     }
 
     const run = async (input: Input) => {
+        closeConnection()
+        retryCountRef.current = 0
+        const generation = generationRef.current
         setState({
             ...INITIAL_STATE,
             stage: "processing"
@@ -171,6 +142,7 @@ export function useAnalysis() {
         try {
 
             const { jobId } = await startAnalyzeFn({ data: input })
+            if (generation !== generationRef.current) return
 
             localStorage.setItem("analysisJobId", jobId)
             localStorage.setItem("analysisStage", "processing")
@@ -183,17 +155,18 @@ export function useAnalysis() {
             connectSSE(jobId)
 
         } catch (e) {
+            if (generation !== generationRef.current) return
             setState({
                 ...INITIAL_STATE,
                 stage: "error",
-                error: "Failed to start analysis. Please try again"
+                error: e instanceof Error ? e.message : "Failed to start analysis. Please try again"
             })
         }
     }
 
     const reset = () => {
-        esRef.current?.close()
-        esRef.current = null
+        closeConnection()
+        retryCountRef.current = 0
         localStorage.removeItem("analysisJobId")
         localStorage.removeItem("analysisStage")
         setState(INITIAL_STATE)

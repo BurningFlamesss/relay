@@ -1,10 +1,11 @@
 import { aiQueueEvents, enqueueAITask } from "#/core/queues.ts";
 import { AI_CALL_TIMEOUT_MS  } from "#/core/types.ts";
+import { UnrecoverableError } from "bullmq";
 import type {ClusterLabelingResult} from "#/core/types.ts";
 import type { PhaseContext } from "../context";
 import { updatePhase } from "../phase-tracker";
 
-export async function runOpportunityQualification(context: PhaseContext, clusterResult: ClusterLabelingResult, isDone: (phase: string) => boolean): Promise<void> {
+export async function runOpportunityQualification(context: PhaseContext, clusterResult: ClusterLabelingResult, isDone: PhaseContext["isDone"]): Promise<void> {
     if (isDone("OPPORTUNITY_QUALIFICATION")) {
         return
     }
@@ -32,12 +33,12 @@ export async function runOpportunityQualification(context: PhaseContext, cluster
 
     // TODO: Persist whyNow to IdeaCandidate
 
-    await updatePhase(context.jobId, "OPPORTUNITY_QUALIFICATION", "COMPLETED", {
-        summary: "Trend data, demand counts, why-now factor collected"
-    })
+    const errorMessage = "Original opportunity qualification is incomplete; evidence collection and candidate persistence restoration are pending."
+    await updatePhase(context.jobId, "OPPORTUNITY_QUALIFICATION", "FAILED", { errorMessage })
+    throw new UnrecoverableError(errorMessage)
 }
 
-export async function runCompetitiveDeepDive(context: PhaseContext, clusterResult: ClusterLabelingResult, isDone: (phase: string) => boolean): Promise<void> {
+export async function runCompetitiveDeepDive(context: PhaseContext, clusterResult: ClusterLabelingResult, isDone: PhaseContext["isDone"]): Promise<void> {
     if (isDone("COMPETITIVE_DEEP_DIVE")) {
         return
     }
@@ -59,8 +60,8 @@ export async function runCompetitiveDeepDive(context: PhaseContext, clusterResul
 
     // TODO: Persist to IdeaCandidate
 
-    await updatePhase(context.jobId, "COMPETITIVE_DEEP_DIVE", "COMPLETED", {
-        summary: "Competitor map, feature gaps, dead competitor lessons extracted"
-    })
+    const errorMessage = "Original competitive analysis is incomplete; evidence collection and candidate persistence restoration are pending."
+    await updatePhase(context.jobId, "COMPETITIVE_DEEP_DIVE", "FAILED", { errorMessage })
+    throw new UnrecoverableError(errorMessage)
 
 }

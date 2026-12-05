@@ -43,7 +43,7 @@ PRINCIPLES:
 OUTPUT: JSON matching ResearchPlanSchema exactly.`
 
 export async function handleQueryArchitecture(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<QueryArchitectureResult> {
     const router = createModelRouter()
     const topic = (payload.topic as string | undefined) ?? ""
@@ -118,11 +118,7 @@ function mapIntentToLabel(intent: string): "COMPLAINT" | "WORKAROUND" | "DEMAND"
     return intentMap[intent] ?? "DEMAND"
 }
 
-function createFallbackPlan(topic: string, filters?: Record<string, unknown>, negativeContexts?: Array<Record<string, unknown>>): QueryArchitectureResult {
-    const isFinancial = topic.toLowerCase().includes("financ") || topic.toLowerCase().includes("market") || topic.toLowerCase().includes("invest")
-    const categories = isFinancial
-        ? ["FINANCIAL", "NEWS", "COMPANY", "ACADEMIC"]
-        : ["TECHNICAL", "DOCUMENTATION", "ACADEMIC", "RESEARCH"]
+function createFallbackPlan(topic: string, _filters?: Record<string, unknown>, negativeContexts?: Array<Record<string, unknown>>): QueryArchitectureResult {
 
     return {
         queries: [

@@ -21,7 +21,7 @@ const ClusterSchema = z.object({
     compositeScore: z.number(),
 })
 
-const ClusteringSchema = z.object({
+export const ClusteringSchema = z.object({
     clusters: z.array(ClusterSchema),
 })
 
@@ -39,7 +39,7 @@ Given a set of signals (quotes from sources with metadata), you must:
 OUTPUT: JSON with "clusters" array matching ClusterSchema exactly.`
 
 export async function handleClusteringLabelling(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<ClusterLabelingResult> {
     const router = createModelRouter()
 
@@ -94,6 +94,8 @@ Create ${topN} problem clusters as JSON.`
     }
 }
 
+// Legacy grouping placeholder: does not create persisted clusters or validate
+// membership. It cannot restore the original opportunity pipeline.
 function createFallbackClustering(signals: Array<{ clusterId: string | null; quote: string; source: string; authorType: string; intentLabel: string; intensityScore: number | null; isDemandSignal: boolean; publishedAt: string | null; url: string }>, topN: number): ClusterLabelingResult {
     const clusters = new Map<string, typeof signals>()
 

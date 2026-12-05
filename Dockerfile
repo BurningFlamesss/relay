@@ -32,7 +32,7 @@ RUN npm ci
 
 COPY . .
 ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"
-RUN npm run build && npm run db:generate:docker
+RUN npm run db:generate:docker && npm run build
 
 FROM base AS runner
 

@@ -9,7 +9,7 @@ import { bufferSignals, publishProgress } from "#/core/redis.ts";
 const MAX_SIGNALS_PER_SOURCE = 300
 
 export async function processScrapeJob(job: Job<ScraperJobData>): Promise<ScraperResult> {
-    const { jobId, scrapeJobId, source, queries, userId, iterationNumber, excludedDomainHashes } = job.data
+    const { jobId, scrapeJobId, source, queries, iterationNumber, excludedDomainHashes } = job.data
     const startedAt = Date.now()
 
     await prisma.scrapeJob.update({

@@ -14,7 +14,7 @@ interface SignalInput {
     source: string;
 }
 
-// AI generated Patterns to detect human desires
+// Deterministic heuristics; these are not AI classifications or validated demand.
 const DEMAND_PATTERNS = [
     /i would pay/i, /would pay for/i, /take my money/i,
     /is there a (?:tool|service|product|app|saas)/i,

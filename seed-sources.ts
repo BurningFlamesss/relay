@@ -1,9 +1,8 @@
-import pkg from "@prisma/client"
-const { PrismaClient } = pkg
-const prisma = new PrismaClient()
+import { prisma } from "./src/db"
+import type { Prisma } from "./src/generated/prisma/client"
 
 async function seedSources() {
-  const sources = [
+  const sources: Prisma.ResearchSourceUncheckedCreateInput[] = [
     {
       id: "src-github",
       jobId: "seed-global",

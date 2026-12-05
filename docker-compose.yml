@@ -26,7 +26,7 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
-    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
     volumes:
       - redis-data:/data
     healthcheck:
@@ -80,20 +80,41 @@ services:
     restart: unless-stopped
     networks:
       - relay-network
+      - crawler-network
 
   crawl4ai:
     build:
       context: .
       dockerfile: Dockerfile.crawl4ai
+    # Named so a canary run can reuse an already-built image and so a running
+    # crawler is attributable to a build of this file.
+    image: ${CRAWL4AI_IMAGE:-relay-crawl4ai:latest}
     ports:
-      - "11235:11235"
+      # Was published on every interface. Loopback keeps the host-dev worker
+      # reachable and closes the LAN listener.
+      - "${CRAWL4AI_BIND_IP:-127.0.0.1}:11235:11235"
     environment:
       - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN}
-      - PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-    volumes:
-      - crawl4ai-cache:/root/.cache/ms-playwright
-      - /dev/shm:/dev/shm
+      # The image starts a localhost pinning forward-proxy and routes Chromium,
+      # the URL seeder, robots.txt and the PDF path through it, so a request only
+      # reaches a non-global address if the operator asks for that. Restated here
+      # rather than inherited, because it is the guard for the browser-side SSRF
+      # that src/core/crawler/public-url.ts cannot cover.
+      - CRAWL4AI_ALLOW_INTERNAL_URLS=${CRAWL4AI_ALLOW_INTERNAL_URLS:-false}
+      - CRAWL4AI_CHROMIUM_SANDBOX=${CRAWL4AI_CHROMIUM_SANDBOX:-false}
+      - CRAWL4AI_HOOKS_ENABLED=${CRAWL4AI_HOOKS_ENABLED:-false}
+    # A writable host /dev/shm is a shared-memory bridge to the whole machine.
+    # Docker still gives the container its own tmpfs there, sized by shm_size.
     shm_size: 2g
+    tmpfs:
+      - /tmp:mode=1777,size=${CRAWL4AI_TMPFS_TMP_SIZE:-512m}
+      - /var/lib/redis:mode=1777,size=64m
+      - /var/lib/crawl4ai:mode=1777,size=${CRAWL4AI_TMPFS_ARTIFACT_SIZE:-1g}
+    # Containers inherit systemd-resolved's 127.0.0.53 stub on this host, which
+    # is loopback inside the container; pin public resolvers instead.
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     deploy:
       resources:
         limits:
@@ -102,10 +123,16 @@ services:
         reservations:
           memory: 2G
           cpus: "1"
+    # Chromium runs with --no-sandbox in this image (see
+    # CRAWL4AI_CHROMIUM_SANDBOX), which needs neither CAP_SYS_ADMIN nor an
+    # unconfined seccomp profile. Fetching arbitrary pages is the least trusted
+    # activity in the stack, so it gets the strictest posture.
+    cap_drop:
+      - ALL
     security_opt:
-      - seccomp:unconfined
-    cap_add:
-      - SYS_ADMIN
+      - no-new-privileges:true
+    read_only: true
+    pids_limit: ${CRAWL4AI_PIDS_LIMIT:-512}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:11235/health"]
       interval: 30s
@@ -113,8 +140,10 @@ services:
       retries: 5
       start_period: 120s
     restart: unless-stopped
+    # Not on relay-network: a browser that fetches attacker-chosen URLs has no
+    # reason to be able to address PostgreSQL or Redis directly.
     networks:
-      - relay-network
+      - crawler-network
 
   relay-worker:
     build:
@@ -152,12 +181,17 @@ services:
     restart: unless-stopped
     networks:
       - relay-network
+      - crawler-network
 
 volumes:
   postgres-data:
   redis-data:
-  crawl4ai-cache:
 
 networks:
   relay-network:
+    driver: bridge
+  # Kept separate so the crawler's attachments are the only path from a fetched
+  # page to application infrastructure. Not `internal: true`: crawling public
+  # sites needs outbound internet.
+  crawler-network:
     driver: bridge

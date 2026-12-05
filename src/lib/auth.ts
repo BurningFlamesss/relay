@@ -17,8 +17,7 @@ export const auth = betterAuth({
     requireEmailVerification: true,
     revokeSessionsOnPasswordReset: true,
 
-    async sendResetPassword({ user, url, token }, request) {
-      console.table({ user, url, token })
+    async sendResetPassword({ user, url }) {
       await sendEmails({
         type: "reset",
         receiverEmail: user.email,
@@ -27,9 +26,9 @@ export const auth = betterAuth({
         callToAction: "Reset Your Password"
       })
     },
-    resetPasswordTokenExpiresIn: 1000 * 60 * 20,
+    resetPasswordTokenExpiresIn: 60 * 20,
 
-    onExistingUserSignUp: async ({ user }, request) => {
+    onExistingUserSignUp: async ({ user }) => {
       console.table({
         to: user.email,
         subject: "Sign-up attempt with your email",
@@ -41,8 +40,7 @@ export const auth = betterAuth({
   emailVerification: {
     autoSignInAfterVerification: true,
     sendOnSignUp: true,
-    async sendVerificationEmail({ user, url, token }, request) {
-      console.table({ user, url, token })
+    async sendVerificationEmail({ user, url }) {
       await sendEmails({
         type: "verify",
         receiverEmail: user.email,
@@ -51,7 +49,7 @@ export const auth = betterAuth({
         callToAction: "Verify Your Email"
       })
     },
-    expiresIn: 1000 * 60 * 20
+    expiresIn: 60 * 20
   },
 
   baseURL: serverEnv.BETTER_AUTH_URL,

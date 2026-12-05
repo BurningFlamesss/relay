@@ -4,39 +4,17 @@ import { AnalyzeSchema } from "#/schema/analyze";
 import { redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 
-export const startAnalyzeFn = createServerFn()
+export const startAnalyzeFn = createServerFn({ method: "POST" })
     .middleware([getSessionMiddleware])
     .validator(AnalyzeSchema)
-    .handler(async ({ data, context }) => {
-        
+    .handler(async ({ context }): Promise<{ jobId: string }> => {
         if (!context.session) {
             throw redirect({ to: "/authenticate", search: { type: "signup" } })
         }
 
-        const { analyzeQueue } = await import("#/core/queues");
-
-        // TODO: Create a real JOB in the database
-        const jobId = crypto.randomUUID()
-
-        await analyzeQueue.add(
-            "analyze",
-            {
-                jobId,
-                userId: context.session?.user.id ?? "",
-                topic: data.topic
-            }, 
-            {
-                jobId,
-                attempts: 3,
-                backoff: { type: "exponential" , delay: 2000 },
-                removeOnComplete: false,
-                removeOnFail: false
-            }
-        )
-
-        return {
-            jobId
-        }
+        // Keep retrieval available, but do not enqueue or charge for the
+        // disconnected original pipeline until its restoration is verified.
+        throw new Error("Original opportunity pipeline not available. Restoration of evidence collection, clustering, and credit-safe admission is pending; no job was queued or credits charged.")
     })
 
 export const getLatestJobFn = createServerFn()
@@ -65,15 +43,12 @@ export const getLatestJobFn = createServerFn()
         const progress = latest.progress as {stage?: Stage} | null
 
         if (state === "completed") {
-            const { connection } = await import("#/core/connection");
-            const stored = await connection.get(`job:${latest.data.jobId}:result`)
-            const parse = stored ? JSON.parse(stored) : null
-
             return {
                 id: latest.data.jobId,
-                status: "completed" as const,
-                lastStage: "done",
-                report: parse?.report ?? null
+                status: "failed" as const,
+                lastStage: "error",
+                report: null,
+                error: "Legacy simulated output is unverified and cannot be presented as research. The stored record has been preserved."
             }
         }
 

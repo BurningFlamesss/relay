@@ -3,6 +3,8 @@ import { FlowProducer, Queue, QueueEvents  } from "bullmq";
 
 import { connection } from "./connection";
 import type { Stage } from "#/hooks/useAnalysis.tsx";
+import type { ResearchRequest } from "#/schema/research.tsx";
+import { createHash, randomUUID } from "node:crypto";
 import { createDedicatedConnection, getUtilityConnection } from "./redis";
 import { PREPROCESS_BATCH_SIZE, QUEUE        } from "./types";
 import type {AIJobData, OrchestratorJobData, PreprocessBatchResult, PreprocessJobData, ScoringJobData, ScraperJobData, ScraperResult} from "./types";
@@ -20,7 +22,10 @@ export type ResearchJobData = {
     topicHash: string;
     tier: "LOW" | "MID" | "HIGH";
     maxIterations: number;
-    filters?: OrchestratorJobData["filters"];
+    maxSources?: number;
+    maxPages?: number;
+    filters?: ResearchRequest["constraints"];
+    depth?: ResearchRequest["depth"];
 }
 
 export type AnalyzeJobProgress = {
@@ -57,8 +62,8 @@ const CRITICAL: JobsOptions = {
     priority: 1
 }
 
-function makeQueue(name: string, options?: JobsOptions) {
-    return new Queue(name, {
+function makeQueue<TData, TResult = unknown>(name: string, options?: JobsOptions) {
+    return new Queue<TData, TResult, string, TData, TResult, string>(name, {
         connection: getUtilityConnection(),
         defaultJobOptions: options ?? BASE
     })
@@ -121,15 +126,12 @@ export async function enqueueAnalysis(data: OrchestratorJobData): Promise<Job<Or
 export async function enqueueScrapers(jobs: Array<{
     name: string;
     data: ScraperJobData
-}>): Promise<Job<ScraperJobData, Array<ScraperResult>>> {
+}>): Promise<Array<Job<ScraperJobData, ScraperResult>>> {
     return scraperQueue.addBulk(jobs.map((job) => ({
         name: job.name,
         data: job.data,
         opts: {
-            parent: {
-                id: job.data.jobId, queue: QUEUE.ORCHESTRATOR
-            },
-            jobId: `${job.data.jobId}:${job.data.source}:iter${job.data.iterationNumber}`,
+            jobId: `${job.data.jobId}-${job.data.source}-iter${job.data.iterationNumber}`,
             attempts: 4,
             backoff: {
                 type: "exponential",
@@ -139,7 +141,7 @@ export async function enqueueScrapers(jobs: Array<{
     })))
 }
 
-export async function enqueuePreprocessingBatches(jobId: string, signalIds: Array<string>, batchSize = PREPROCESS_BATCH_SIZE): Promise<Job<PreprocessJobData, Array<PreprocessBatchResult>>> {
+export async function enqueuePreprocessingBatches(jobId: string, signalIds: Array<string>, batchSize = PREPROCESS_BATCH_SIZE): Promise<Array<Job<PreprocessJobData, PreprocessBatchResult>>> {
     const batches: Array<Array<string>> = []
 
     for (let index = 0; index < signalIds.length; index += batchSize) {
@@ -149,17 +151,17 @@ export async function enqueuePreprocessingBatches(jobId: string, signalIds: Arra
     return preprocessQueue.addBulk(batches.map((batch, index) => ({
         name: `process:${jobId}:batch${index}`,
         data: {
-            jobId, signalIds: batch, batchIndex: index, totalBranches: batches.length
+            jobId, signalIds: batch, batchIndex: index, totalBatches: batches.length
         },
         opts: {
-            jobId: `${jobId}:preprocess:${index}`
+            jobId: `${jobId}-preprocess-${createHash("sha256").update(batch.join(",")).digest("hex").slice(0, 20)}`
         }
     })))
 }
 
 export async function enqueueAITask(data: AIJobData): Promise<Job<AIJobData>> {
-    const safeCacheKey = data.cacheKey ? data.cacheKey.replace(/:/g, "-") : ""
-    const dedupJobId = safeCacheKey ? `ai:cache:${safeCacheKey}` : `ai:${data.jobId}:${data.task}:${Date.now()}`
+    const safeCacheKey = data.cacheKey ? createHash("sha256").update(data.cacheKey).digest("hex") : ""
+    const dedupJobId = safeCacheKey ? `ai-cache-${safeCacheKey}` : `ai-${data.jobId}-${data.task}-${randomUUID()}`
 
     return aiQueue.add(`ai:${data.task}`, data, {
         jobId: dedupJobId
@@ -175,6 +177,10 @@ export async function enqueueResearch(data: ResearchJobData): Promise<Job<Resear
 
 export async function drainAndCloseQueues(): Promise<void> {
     await Promise.all([
+        analyzeQueue,
+        orchestratorQueue,
+        researchQueue,
+        dlQueue,
         scraperQueue,
         preprocessQueue,
         aiQueue,

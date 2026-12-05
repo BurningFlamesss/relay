@@ -1,4 +1,4 @@
-import type { OrchestratorJobData, PhaseType, ScoringResult } from "#/core/types.ts";
+import type { OrchestratorJobData, PhaseType } from "#/core/types.ts";
 import type { Job } from "bullmq";
 import { loadCompletedPhases, updatePhase } from "./phase-tracker";
 import { publishProgress } from "#/core/redis.ts";
@@ -15,6 +15,7 @@ import { runMarketSizing } from "./phases/market-sizing";
 import { scoringQueue, scoringQueueEvents } from "#/core/queues.ts";
 import { runSynthesis } from './phases/synthesis';
 import { runDelivery, runReportAssembly } from './phases/delivery';
+import { z } from "zod";
 
 export async function processAnalysis(job: Job<OrchestratorJobData>): Promise<void> {
     const { jobId, userId, topic, topicHash, tier, maxIterations, filters } = job.data
@@ -47,6 +48,7 @@ export async function processAnalysis(job: Job<OrchestratorJobData>): Promise<vo
             jobId,
             phase,
             message,
+            metadata: extra,
             timestamp: Date.now()
         })
     }
@@ -140,15 +142,17 @@ export async function processAnalysis(job: Job<OrchestratorJobData>): Promise<vo
             }
         })
 
-        const scoringJob = await scoringQueue.add(`scoring:${jobId}`, {
+        const scoringJob = await scoringQueue.add(`scoring-${jobId}`, {
             jobId,
             clusterIds: candidates.map((candidate) => candidate.id)
         }, {
-            jobId: `scoring:${jobId}`
+            jobId: `scoring-${jobId}`
         })
 
 
-        const scoringResult = await scoringJob.waitUntilFinished(scoringQueueEvents, 60_000)
+        const scoringResult = z.object({ topScore: z.number().min(0).max(1) }).parse(
+            await scoringJob.waitUntilFinished(scoringQueueEvents, 60_000)
+        )
 
         await updatePhase(jobId, "SCORING", "COMPLETED", {
             summary: `Top composite: ${scoringResult.topScore.toFixed(2)}`

@@ -11,4 +11,6 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+.verify
 *.sql
+!prisma/migrations/**/migration.sql

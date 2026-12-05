@@ -1,12 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router"
-import { cancelResearchFn } from "#/server/functions/research.tsx"
+import { createFileRoute } from '@tanstack/react-router'
+import { cancelResearch } from '#/server/research'
+import { ownedResearchResponse } from '#/server/research-http'
 
 export const Route = createFileRoute('/api/research/$jobId/cancel')({
-    server: {
-        handlers: {
-            POST: async ({ request, params }) => {
-                return cancelResearchFn({ data: params, context: request })
-            }
-        }
-    }
+  server: { handlers: { POST: ({ request, params }) => ownedResearchResponse(request, params, cancelResearch) } },
 })

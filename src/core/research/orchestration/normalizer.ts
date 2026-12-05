@@ -1,6 +1,10 @@
 import { generateContentHash, generateUrlHash, extractDomain, normalizeUrl } from "#/core/research/source-registry.ts"
-import type { ResearchDocument, CrawlResult } from "#/core/research/types.ts"
+import type { ResearchDocument } from "#/core/research/types.ts"
+import type { ResearchDocument as StoredDocument } from "#/generated/prisma/client.ts"
+import { decodeEntities } from "#/core/crawler/public-url.ts"
 import type { CrawlResult as CrawlerCrawlResult } from "#/core/crawler/service.ts"
+import { DEFAULT_THRESHOLDS, detectContentKind, thresholdsFor } from "./provenance.ts"
+import type { ContentKind, KindThreshold, RelevanceThresholds } from "./provenance.ts"
 
 export interface NormalizationOptions {
     minWordCount: number
@@ -11,6 +15,8 @@ export interface NormalizationOptions {
     preserveHeadings: boolean
     preserveLinks: boolean
     preserveTables: boolean
+    /** Length floors by what the item is: a comment is not a short article. */
+    thresholds: RelevanceThresholds
 }
 
 const DEFAULT_OPTIONS: NormalizationOptions = {
@@ -22,25 +28,18 @@ const DEFAULT_OPTIONS: NormalizationOptions = {
     preserveHeadings: true,
     preserveLinks: true,
     preserveTables: true,
+    thresholds: DEFAULT_THRESHOLDS,
 }
-
-const BOILERPLATE_SELECTORS = [
-    "nav", "header", "footer", "aside",
-    "[role='navigation']", "[role='banner']", "[role='contentinfo']",
-    ".navigation", ".nav", ".menu", ".sidebar", ".header", ".footer",
-    ".cookie", ".banner", ".popup", ".modal", ".overlay",
-    ".advertisement", ".ads", ".ad-slot", ".sponsor",
-    ".share", ".social", ".newsletter", ".subscribe",
-    ".comment", ".comments", "#comments",
-    ".related", ".recommended", ".popular",
-    "script", "style", "noscript", "iframe",
-]
 
 export class DocumentNormalizer {
     private options: NormalizationOptions
 
     constructor(options: Partial<NormalizationOptions> = {}) {
-        this.options = { ...DEFAULT_OPTIONS, ...options }
+        this.options = {
+            ...DEFAULT_OPTIONS,
+            ...options,
+            thresholds: { ...DEFAULT_THRESHOLDS, ...(options.thresholds ?? {}) },
+        }
     }
 
     normalize(crawlResult: CrawlerCrawlResult, sourceId?: string): ResearchDocument {
@@ -73,6 +72,9 @@ export class DocumentNormalizer {
             wordCount,
             contentHash,
             metadata: {
+                ...crawlResult.metadata,
+                contentKind: this.contentKindOf(crawlResult, domain),
+                originalContent: crawlResult.metadata?.originalContent ?? rawContent,
                 originalUrl: crawlResult.url,
                 statusCode: crawlResult.statusCode,
                 headingsCount: headings.length,
@@ -105,7 +107,7 @@ export class DocumentNormalizer {
     }
 
     private htmlToText(html: string): string {
-        return html
+        return decodeEntities(html)
             .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
             .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
             .replace(/<noscript[^>]*>[\s\S]*?<\/noscript>/gi, "")
@@ -210,21 +212,52 @@ export class DocumentNormalizer {
         return text.split(/\s+/).filter(w => w.length > 0).length
     }
 
+    private contentKindOf(crawlResult: CrawlerCrawlResult, domain: string): ContentKind {
+        return detectContentKind({ url: crawlResult.url, domain, metadata: crawlResult.metadata })
+    }
+
+    contentKindOfDocument(document: ResearchDocument): ContentKind {
+        return detectContentKind({
+            url: document.url,
+            domain: document.domain,
+            metadata: document.metadata,
+            title: document.title,
+        })
+    }
+
+    /** Why a document is unusable, in the terms the threshold actually applied. */
+    explainValidity(document: ResearchDocument): { valid: boolean; kind: ContentKind; threshold: KindThreshold; reason?: "empty" | "below-kind-floor" | "above-maximum" } {
+        const kind = this.contentKindOfDocument(document)
+        const threshold = thresholdsFor(kind, this.options.thresholds)
+        const content = document.content.trim()
+        if (!content) return { valid: false, kind, threshold, reason: "empty" }
+        if (document.wordCount > this.options.maxWordCount) return { valid: false, kind, threshold, reason: "above-maximum" }
+        // minWordCount stays the long-form floor for callers that configure only it.
+        const minWords = kind === "unknown" || (["article", "publication", "thread"] as string[]).includes(kind)
+            ? Math.max(this.options.minWordCount, threshold.minWords)
+            : threshold.minWords
+        if (document.wordCount < minWords || content.length < threshold.minChars) {
+            return { valid: false, kind, threshold: { minWords, minChars: threshold.minChars }, reason: "below-kind-floor" }
+        }
+        return { valid: true, kind, threshold: { minWords, minChars: threshold.minChars } }
+    }
+
     isValid(document: ResearchDocument): boolean {
-        if (document.wordCount < this.options.minWordCount) {
-            return false
-        }
-        if (document.wordCount > this.options.maxWordCount) {
-            return false
-        }
-        if (!document.content || document.content.trim().length < 200) {
-            return false
-        }
-        return true
+        return this.explainValidity(document).valid
     }
 
     getContentPreview(document: ResearchDocument, maxLength = 500): string {
         return document.content.slice(0, maxLength)
+    }
+}
+
+export function mapStoredDocument(doc: StoredDocument): ResearchDocument {
+    return {
+        ...doc, canonicalUrl: doc.canonicalUrl ?? undefined, title: doc.title ?? undefined,
+        description: doc.description ?? undefined, author: doc.author ?? undefined, publishedAt: doc.publishedAt ?? undefined,
+        sourceId: doc.sourceId ?? undefined, markdown: doc.markdown ?? undefined, language: doc.language ?? undefined,
+        errorMessage: doc.errorMessage ?? undefined,
+        metadata: doc.metadata && typeof doc.metadata === "object" && !Array.isArray(doc.metadata) ? doc.metadata : {},
     }
 }
 

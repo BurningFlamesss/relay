@@ -19,7 +19,7 @@ function RouteComponent() {
             email
         }
 
-        const { success, data, error } = requestResetPasswordSchema.safeParse(requestResetPasswordData)
+        const { success, error } = requestResetPasswordSchema.safeParse(requestResetPasswordData)
 
         if (!success) {
             Object.values(error.flatten().fieldErrors).forEach(errors => errors.forEach(err => toast.error(err.replaceAll("string", "email"))))

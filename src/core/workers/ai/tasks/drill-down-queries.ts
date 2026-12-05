@@ -22,7 +22,7 @@ For each cluster, generate 3-5 specific queries that will:
 OUTPUT: JSON with "queries" array.`
 
 export async function handleDrillDownQueries(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<{ queries: Array<{ query: string; intentLabel: string; reasoning: string; targetCluster: string }> }> {
     const router = createModelRouter()
 

@@ -1,4 +1,5 @@
 import type { Worker } from "bullmq";
+import type { Server } from "node:http";
 import { createOrchestratorWorker } from "./orchestrator";
 import { createScraperWorker } from "./scraper";
 import { createPreprocessWorker } from "./preprocess";
@@ -7,8 +8,10 @@ import { createScoringWorker } from "./scoring";
 import { createAnalyzeWorker } from "./analyze";
 import { createResearchWorker } from "./research";
 import { serverEnv } from "#/env/server.ts";
+import { prisma } from "#/db.ts";
 import { drainAndCloseQueues } from "../queues";
-import { closeAllConnections } from "../redis";
+import { closeAllConnections, getUtilityConnection } from "../redis";
+import { announceWorkerTarget } from "./target-announcement.ts";
 
 const REGISTRY: Record<string, () => Worker> = {
     orchestrator: createOrchestratorWorker,
@@ -17,124 +20,88 @@ const REGISTRY: Record<string, () => Worker> = {
     ai: createAIWorker,
     scoring: createScoringWorker,
     analyze: createAnalyzeWorker,
-    research: createResearchWorker
+    research: createResearchWorker,
 }
 
 let started = false
 
 export async function start(): Promise<void> {
-    // Prevent double-start from tsx watch hot reloads
-    if (started) {
-        console.log("[WORKERS] Already started, skipping duplicate initialization")
-        return
-    }
+    if (started) return
     started = true
-
-    const type = serverEnv.WORKER_TYPE ?? "all"
-
-    const workers: Array<Worker> = []
-
-    if (type === "all") {
-        console.log("[WORKERS] Starting all worker types in single process (dev mode)")
-
-        for (const [name, factory] of Object.entries(REGISTRY)) {
-            console.log(`[WORKERS] Starting: ${name}`)
-            workers.push(factory())
-        }
-    } else {
-        const factory = REGISTRY[type]
-
-        if (!factory) {
-            console.error(`[WORKERS] Unknown WORKER_TYPE "${type}". Valid: ${Object.keys(REGISTRY).join(", ")}`)
-            process.exit(1)
-        }
-
-        console.log(`[WORKERS] Starting: ${type} (PID ${process.pid})`)
-        workers.push(factory())
-    }
-
-    // Health check server
-
-    if (serverEnv.WORKER_HEALTH_PORT) {
-        const port = parseInt(serverEnv.WORKER_HEALTH_PORT, 10)
-        const { createServer } = await import("node:http")
-
-        const server = createServer((req, res) => {
-            if (req.url === "/health" && req.method === "GET") {
-                const ok = workers.every(worker => !worker.closing)
-
-                res.writeHead(ok ? 200 : 503, {
-                    "Content-Type": "application/json"
-                })
-                res.end(JSON.stringify({
-                    status: ok ? "ok" : "closing",
-                    pid: process.pid,
-                    type
-                }))
-            } else {
-                res.writeHead(404).end()
-            }
-        })
-
-        // Handle port-in-use gracefully (tsx watch mode may restart quickly)
-        server.on("error", (err: NodeJS.ErrnoException) => {
-            if (err.code === "EADDRINUSE") {
-                console.warn(`[WORKERS] Port ${port} already in use - another instance may be running`)
-                // Don't exit - worker can still function without health endpoint
-            } else {
-                console.error("[WORKERS] Health server error:", err)
-            }
-        })
-
-        server.listen(port, () => {
-            console.log(`[WORKERS] Health: http://localhost:${port}/health`)
-        })
-    }
-
+    const type = serverEnv.WORKER_TYPE
+    const factories = type === "all" ? Object.entries(REGISTRY) : [[type, REGISTRY[type]] as const]
+    const workers = factories.map(([name, factory]) => {
+        console.log(`[WORKERS] Starting: ${name}`)
+        return factory()
+    })
+    let healthServer: Server | undefined
     let stopping = false
+    const announcer: { stop?: () => Promise<void> } = {}
 
     async function stop(signal: string): Promise<void> {
-        if (stopping) {
-            return
-        }
-
+        if (stopping) return
         stopping = true
-
-        console.log(`\n[WORKERS] ${signal} - draining in-flight jobs (max 30s)...`)
-
-        const forced = setTimeout(() => {
-            console.error("[WORKERS] Force exit")
-            process.exit(1)
-        }, 30_000)
-
+        console.log(`[WORKERS] ${signal}: draining in-flight jobs`)
+        healthServer?.close()
+        const forced = setTimeout(() => process.exit(1), 30_000)
         try {
+            await announcer.stop?.()
             await Promise.all(workers.map(worker => worker.close()))
             await drainAndCloseQueues()
             await closeAllConnections()
+            await prisma.$disconnect()
             clearTimeout(forced)
-            console.log("[WORKERS] Clean shutdown complete")
-            process.exit(0)
+            process.exit(signal === "uncaughtException" || signal === "unhandledRejection" ? 1 : 0)
         } catch (error) {
-            console.error("[WORKERS] Shutdown error: ", error)
+            console.error("[WORKERS] Shutdown failed", error)
             clearTimeout(forced)
             process.exit(1)
         }
     }
 
-    process.on("SIGTERM", () => stop("SIGTERM"))
-    process.on("SIGINT", () => stop("SIGINT"))
-
-    process.on("unhandledRejection", (reason) => {
-        console.error("[WORKERS] Unhandled rejection: ", reason)
+    process.once("SIGTERM", () => void stop("SIGTERM"))
+    process.once("SIGINT", () => void stop("SIGINT"))
+    process.once("uncaughtException", (error) => {
+        console.error("[WORKERS] Uncaught exception", error)
+        void stop("uncaughtException")
+    })
+    process.once("unhandledRejection", (error) => {
+        console.error("[WORKERS] Unhandled rejection", error)
+        void stop("unhandledRejection")
     })
 
-    process.on("uncaughtException", (error) => {
-        console.error("[WORKERS] Uncaught exception: ", error)
-        stop("uncaughtException")
-    })
+    await Promise.all(workers.map(worker => worker.waitUntilReady()))
+    await prisma.$queryRaw`SELECT 1`
+    announcer.stop = announceWorkerTarget()
+
+    if (serverEnv.WORKER_HEALTH_PORT) {
+        const { createServer } = await import("node:http")
+        healthServer = createServer((req, res) => {
+            if (req.url !== "/health" || req.method !== "GET") {
+                res.writeHead(404).end()
+                return
+            }
+            void (async () => {
+                let ready = !stopping && workers.every(worker => worker.isRunning() && !worker.closing)
+                try {
+                    const clients = await Promise.all(workers.map(worker => worker.client))
+                    ready &&= clients.every(client => client.status === "ready")
+                    await Promise.all([getUtilityConnection().ping(), prisma.$queryRaw`SELECT 1`])
+                } catch {
+                    ready = false
+                }
+                res.writeHead(ready ? 200 : 503, { "Content-Type": "application/json" })
+                res.end(JSON.stringify({ status: ready ? "ok" : "unavailable", type, workers: factories.map(([name]) => name) }))
+            })().catch((error) => {
+                console.error("[WORKERS] Health check failed", error)
+                if (!res.headersSent) res.writeHead(503)
+                res.end()
+            })
+        })
+        await new Promise<void>((resolve, reject) => {
+            healthServer!.once("error", reject)
+            healthServer!.listen(Number(serverEnv.WORKER_HEALTH_PORT), "127.0.0.1", resolve)
+        })
+    }
+    console.log(`[WORKERS] Ready: ${factories.map(([name]) => name).join(", ")}`)
 }
-
-start().catch((error) => {
-    console.error("[WORKERS] Startup failed: ", error)
-    process.exit(1)
-})

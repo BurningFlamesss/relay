@@ -3,6 +3,9 @@ import { drainSignalBuffer, publishProgress } from "#/core/redis.ts";
 import { SCRAPER_TIMEOUT_MS, TIER_SOURCES   } from "#/core/types.ts";
 import type {ScraperResult, SignalIntentLabel} from "#/core/types.ts";
 import { prisma } from "#/db.ts";
+import { SignalIntentLabel as IntentLabel } from "#/generated/prisma/enums.ts";
+import type { Prisma, ScrapingSourceType } from "#/generated/prisma/client.ts";
+import { z } from "zod";
 import type { PhaseContext } from "../context";
 import { updatePhase } from "../phase-tracker";
 
@@ -78,7 +81,8 @@ export async function runScrapingPass(context: PhaseContext, queries: Array<{ qu
                 source,
                 queries: queries.map(query => query.query),
                 status: "PENDING"
-            }
+            },
+            update: {}
         }))
     )
 
@@ -105,19 +109,20 @@ export async function runScrapingPass(context: PhaseContext, queries: Array<{ qu
     })))
 
     const successful = results.filter(Boolean) as Array<ScraperResult>
-    const totalNew = successful.reduce((sum, result) => sum * result.signalCount, 0)
+    const totalNew = successful.reduce((sum, result) => sum + result.signalCount, 0)
 
     await publishProgress({
         type: "SIGNAL_COUNT_UPDATE",
         jobId,
         signalCount: totalNew,
-        message: `${successful.length}/${sources.length} sources completed`
+        message: `${successful.length}/${sources.length} sources completed`,
+        timestamp: Date.now()
     })
 
     await flushSignalsToDb(jobId, sources, iterationNumber > 0)
 }
 
-export async function flushSignalsToDb(jobId: string, sources: readonly Array<string>, incrementalMode: boolean): Promise<void> {
+export async function flushSignalsToDb(jobId: string, sources: ReadonlyArray<ScrapingSourceType>, incrementalMode: boolean): Promise<void> {
     const existingHashes = incrementalMode ? new Set((await prisma.signal.findMany({
         where: {
             jobId
@@ -127,16 +132,7 @@ export async function flushSignalsToDb(jobId: string, sources: readonly Array<st
         }
     })).map((signal) => signal.urlHash)) : new Set<string>()
 
-    const toInsert: Array<{
-        jobId: string;
-        source: string;
-        url: string;
-        urlHash: string;
-        title?: string;
-        quote: string;
-        authorHandle?: string;
-        publishedAt?: Date;
-    }> = []
+    const toInsert: Array<Prisma.SignalCreateManyInput> = []
 
     for (const source of sources) {
         for (const signal of await drainSignalBuffer(jobId, source)) {
@@ -154,6 +150,8 @@ export async function flushSignalsToDb(jobId: string, sources: readonly Array<st
                 quote: signal.quote,
                 authorHandle: signal.authorHandle,
                 publishedAt: signal.publishedAt ? new Date(signal.publishedAt) : undefined,
+                // Keep discovery intent; legacy buffered signals without it stay unknown.
+                intentLabel: z.object({ intentLabel: z.enum(IntentLabel).nullish() }).parse(signal).intentLabel,
             })
         }
     }

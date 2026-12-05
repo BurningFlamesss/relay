@@ -1,18 +1,6 @@
-import type { CreditTransactionType } from "#/generated/prisma/client.ts";
-import type { AcceleratePromise } from "@prisma/extension-accelerate";
+import type { CreditTransaction } from "#/generated/prisma/client.ts";
 
-type Transactions = AcceleratePromise<{
-    id: string;
-    userId: string;
-    type: CreditTransactionType;
-    amount: number;
-    balanceAfter: number;
-    reservedAfter: number;
-    description: string | null;
-    referenceId: string | null;
-    source: string | null;
-    createdAt: Date;
-}[]>
+type Transactions = Array<Pick<CreditTransaction, "id" | "amount" | "type" | "description" | "createdAt">>
 
 
 export async function getRecentTransaction(userId: string): Promise<Transactions> {
@@ -24,13 +12,14 @@ export async function getRecentTransaction(userId: string): Promise<Transactions
     try {
         const cached = await cacheGet(cacheKey)
         if (cached) {
-            return JSON.parse(cached)
+            const transactions: Transactions = JSON.parse(cached)
+            return transactions.map(transaction => ({ ...transaction, createdAt: new Date(transaction.createdAt) }))
         }
     } catch (error) {
 
     }
 
-    const transactions = prisma.creditTransaction.findMany({
+    const transactions = await prisma.creditTransaction.findMany({
         where: {
             userId
         },

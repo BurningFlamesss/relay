@@ -1,4 +1,4 @@
-import type { ScrapingSourceType, SourceAdapter, ScrapeOptions, RawSignal } from "#/core/types.ts";
+import type { ScrapingSourceType, SourceAdapter, ScrapeOptions, RawSignal, SignalIntentLabel } from "#/core/types.ts";
 import { readdirSync } from "node:fs";
 import { extname, basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,8 @@ function createGenericAdapter(source: ScrapingSourceType): SourceAdapter {
     return {
         source,
         rateLimit: 10,
-        async scrape(queries: Array<{ query: string; intentLabel: string }>, options: ScrapeOptions): Promise<RawSignal[]> {
-            const signals: RawSignal[] = []
+        async scrape(queries: Array<{ query: string; intentLabel: SignalIntentLabel }>, options: ScrapeOptions): Promise<RawSignal[]> {
+            const signals: Array<RawSignal & { intentLabel: SignalIntentLabel }> = []
             const maxPerQuery = Math.ceil(options.maxSignals / queries.length)
 
             for (const { query, intentLabel } of queries) {
@@ -60,6 +60,7 @@ function createGenericAdapter(source: ScrapingSourceType): SourceAdapter {
                                 quote,
                                 authorHandle: extractAuthor(result.metadata),
                                 publishedAt: result.publishedAt,
+                                intentLabel,
                             })
                             
                             crawledUrls.push(result.url)

@@ -39,7 +39,7 @@ Use ONLY the provided evidence. Do not invent competitors.
 OUTPUT: JSON matching CompetitorAnalysisSchema exactly.`
 
 export async function handleCompetitorAnalysis(payload: Record<string, unknown>, _job: {
-    updateProgress: (value: unknown) => Promise<void>
+    updateProgress: (value: import("bullmq").JobProgress) => Promise<void>
 }): Promise<{ competitors: Array<{ name: string; description: string; strengths: string[]; weaknesses: string[]; pricing?: string; targetMarket?: string; fundingStage?: string; evidence: Array<{ quote: string; source: string }> }>; marketGaps: string[]; deadCompetitors: Array<{ name: string; reason: string; lesson: string }> }> {
     const router = createModelRouter()
 

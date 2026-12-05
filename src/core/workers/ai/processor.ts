@@ -13,7 +13,7 @@ import { handleSynthesis } from "./tasks/synthesis";
 export async function processAIJob(job: Job<AIJobData>): Promise<unknown> {
     const { task, payload, cacheKey } = job.data
 
-    const cached = await getCached(cacheKey)
+    const cached = cacheKey ? await getCached(cacheKey) : null
 
     if (cached) {
         await job.updateProgress({

@@ -14,7 +14,9 @@ import type * as Prisma from "../internal/prismaNamespace.ts"
 
 /**
  * Model ModelInvocation
- * 
+ * One row per outbound provider attempt. Token, latency and cost columns are
+ * nullable because an attempt can fail before any usage is reported; usageKnown
+ * and costSource say whether a null is "not reported" rather than "zero".
  */
 export type ModelInvocationModel = runtime.Types.Result.DefaultSelection<Prisma.$ModelInvocationPayload>
 
@@ -31,6 +33,8 @@ export type ModelInvocationAvgAggregateOutputType = {
   completionTokens: number | null
   totalTokens: number | null
   latencyMs: number | null
+  costUsd: runtime.Decimal | null
+  attempt: number | null
 }
 
 export type ModelInvocationSumAggregateOutputType = {
@@ -38,53 +42,82 @@ export type ModelInvocationSumAggregateOutputType = {
   completionTokens: number | null
   totalTokens: number | null
   latencyMs: number | null
+  costUsd: runtime.Decimal | null
+  attempt: number | null
 }
 
 export type ModelInvocationMinAggregateOutputType = {
   id: string | null
   jobId: string | null
+  researchJobId: string | null
   model: string | null
   role: string | null
   task: string | null
+  phase: string | null
   promptTokens: number | null
   completionTokens: number | null
   totalTokens: number | null
   latencyMs: number | null
+  usageKnown: boolean | null
+  costUsd: runtime.Decimal | null
+  costSource: string | null
+  logicalCallId: string | null
+  attempt: number | null
   success: boolean | null
   errorMessage: string | null
+  errorCode: string | null
   fallbackFrom: string | null
+  fallbackUsed: boolean | null
   createdAt: Date | null
 }
 
 export type ModelInvocationMaxAggregateOutputType = {
   id: string | null
   jobId: string | null
+  researchJobId: string | null
   model: string | null
   role: string | null
   task: string | null
+  phase: string | null
   promptTokens: number | null
   completionTokens: number | null
   totalTokens: number | null
   latencyMs: number | null
+  usageKnown: boolean | null
+  costUsd: runtime.Decimal | null
+  costSource: string | null
+  logicalCallId: string | null
+  attempt: number | null
   success: boolean | null
   errorMessage: string | null
+  errorCode: string | null
   fallbackFrom: string | null
+  fallbackUsed: boolean | null
   createdAt: Date | null
 }
 
 export type ModelInvocationCountAggregateOutputType = {
   id: number
   jobId: number
+  researchJobId: number
   model: number
   role: number
   task: number
+  phase: number
   promptTokens: number
   completionTokens: number
   totalTokens: number
   latencyMs: number
+  usageKnown: number
+  costUsd: number
+  costSource: number
+  logicalCallId: number
+  attempt: number
   success: number
   errorMessage: number
+  errorCode: number
   fallbackFrom: number
+  fallbackUsed: number
   createdAt: number
   _all: number
 }
@@ -95,6 +128,8 @@ export type ModelInvocationAvgAggregateInputType = {
   completionTokens?: true
   totalTokens?: true
   latencyMs?: true
+  costUsd?: true
+  attempt?: true
 }
 
 export type ModelInvocationSumAggregateInputType = {
@@ -102,53 +137,82 @@ export type ModelInvocationSumAggregateInputType = {
   completionTokens?: true
   totalTokens?: true
   latencyMs?: true
+  costUsd?: true
+  attempt?: true
 }
 
 export type ModelInvocationMinAggregateInputType = {
   id?: true
   jobId?: true
+  researchJobId?: true
   model?: true
   role?: true
   task?: true
+  phase?: true
   promptTokens?: true
   completionTokens?: true
   totalTokens?: true
   latencyMs?: true
+  usageKnown?: true
+  costUsd?: true
+  costSource?: true
+  logicalCallId?: true
+  attempt?: true
   success?: true
   errorMessage?: true
+  errorCode?: true
   fallbackFrom?: true
+  fallbackUsed?: true
   createdAt?: true
 }
 
 export type ModelInvocationMaxAggregateInputType = {
   id?: true
   jobId?: true
+  researchJobId?: true
   model?: true
   role?: true
   task?: true
+  phase?: true
   promptTokens?: true
   completionTokens?: true
   totalTokens?: true
   latencyMs?: true
+  usageKnown?: true
+  costUsd?: true
+  costSource?: true
+  logicalCallId?: true
+  attempt?: true
   success?: true
   errorMessage?: true
+  errorCode?: true
   fallbackFrom?: true
+  fallbackUsed?: true
   createdAt?: true
 }
 
 export type ModelInvocationCountAggregateInputType = {
   id?: true
   jobId?: true
+  researchJobId?: true
   model?: true
   role?: true
   task?: true
+  phase?: true
   promptTokens?: true
   completionTokens?: true
   totalTokens?: true
   latencyMs?: true
+  usageKnown?: true
+  costUsd?: true
+  costSource?: true
+  logicalCallId?: true
+  attempt?: true
   success?: true
   errorMessage?: true
+  errorCode?: true
   fallbackFrom?: true
+  fallbackUsed?: true
   createdAt?: true
   _all?: true
 }
@@ -242,16 +306,25 @@ export type ModelInvocationGroupByArgs<ExtArgs extends runtime.Types.Extensions.
 export type ModelInvocationGroupByOutputType = {
   id: string
   jobId: string | null
+  researchJobId: string | null
   model: string
   role: string
   task: string
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-  latencyMs: number
+  phase: string | null
+  promptTokens: number | null
+  completionTokens: number | null
+  totalTokens: number | null
+  latencyMs: number | null
+  usageKnown: boolean | null
+  costUsd: runtime.Decimal | null
+  costSource: string | null
+  logicalCallId: string | null
+  attempt: number | null
   success: boolean
   errorMessage: string | null
+  errorCode: string | null
   fallbackFrom: string | null
+  fallbackUsed: boolean | null
   createdAt: Date
   _count: ModelInvocationCountAggregateOutputType | null
   _avg: ModelInvocationAvgAggregateOutputType | null
@@ -281,67 +354,104 @@ export type ModelInvocationWhereInput = {
   NOT?: Prisma.ModelInvocationWhereInput | Prisma.ModelInvocationWhereInput[]
   id?: Prisma.StringFilter<"ModelInvocation"> | string
   jobId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  researchJobId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
   model?: Prisma.StringFilter<"ModelInvocation"> | string
   role?: Prisma.StringFilter<"ModelInvocation"> | string
   task?: Prisma.StringFilter<"ModelInvocation"> | string
-  promptTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  completionTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  totalTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  latencyMs?: Prisma.IntFilter<"ModelInvocation"> | number
+  phase?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  promptTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  completionTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  totalTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  latencyMs?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  usageKnown?: Prisma.BoolNullableFilter<"ModelInvocation"> | boolean | null
+  costUsd?: Prisma.DecimalNullableFilter<"ModelInvocation"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  logicalCallId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  attempt?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
   success?: Prisma.BoolFilter<"ModelInvocation"> | boolean
   errorMessage?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  errorCode?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
   fallbackFrom?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  fallbackUsed?: Prisma.BoolNullableFilter<"ModelInvocation"> | boolean | null
   createdAt?: Prisma.DateTimeFilter<"ModelInvocation"> | Date | string
 }
 
 export type ModelInvocationOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   jobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  researchJobId?: Prisma.SortOrderInput | Prisma.SortOrder
   model?: Prisma.SortOrder
   role?: Prisma.SortOrder
   task?: Prisma.SortOrder
-  promptTokens?: Prisma.SortOrder
-  completionTokens?: Prisma.SortOrder
-  totalTokens?: Prisma.SortOrder
-  latencyMs?: Prisma.SortOrder
+  phase?: Prisma.SortOrderInput | Prisma.SortOrder
+  promptTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  completionTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  totalTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  latencyMs?: Prisma.SortOrderInput | Prisma.SortOrder
+  usageKnown?: Prisma.SortOrderInput | Prisma.SortOrder
+  costUsd?: Prisma.SortOrderInput | Prisma.SortOrder
+  costSource?: Prisma.SortOrderInput | Prisma.SortOrder
+  logicalCallId?: Prisma.SortOrderInput | Prisma.SortOrder
+  attempt?: Prisma.SortOrderInput | Prisma.SortOrder
   success?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   fallbackFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  fallbackUsed?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
 export type ModelInvocationWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  logicalCallId_attempt?: Prisma.ModelInvocationLogicalCallIdAttemptCompoundUniqueInput
   AND?: Prisma.ModelInvocationWhereInput | Prisma.ModelInvocationWhereInput[]
   OR?: Prisma.ModelInvocationWhereInput[]
   NOT?: Prisma.ModelInvocationWhereInput | Prisma.ModelInvocationWhereInput[]
   jobId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  researchJobId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
   model?: Prisma.StringFilter<"ModelInvocation"> | string
   role?: Prisma.StringFilter<"ModelInvocation"> | string
   task?: Prisma.StringFilter<"ModelInvocation"> | string
-  promptTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  completionTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  totalTokens?: Prisma.IntFilter<"ModelInvocation"> | number
-  latencyMs?: Prisma.IntFilter<"ModelInvocation"> | number
+  phase?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  promptTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  completionTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  totalTokens?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  latencyMs?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
+  usageKnown?: Prisma.BoolNullableFilter<"ModelInvocation"> | boolean | null
+  costUsd?: Prisma.DecimalNullableFilter<"ModelInvocation"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  logicalCallId?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  attempt?: Prisma.IntNullableFilter<"ModelInvocation"> | number | null
   success?: Prisma.BoolFilter<"ModelInvocation"> | boolean
   errorMessage?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  errorCode?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
   fallbackFrom?: Prisma.StringNullableFilter<"ModelInvocation"> | string | null
+  fallbackUsed?: Prisma.BoolNullableFilter<"ModelInvocation"> | boolean | null
   createdAt?: Prisma.DateTimeFilter<"ModelInvocation"> | Date | string
-}, "id">
+}, "id" | "logicalCallId_attempt">
 
 export type ModelInvocationOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   jobId?: Prisma.SortOrderInput | Prisma.SortOrder
+  researchJobId?: Prisma.SortOrderInput | Prisma.SortOrder
   model?: Prisma.SortOrder
   role?: Prisma.SortOrder
   task?: Prisma.SortOrder
-  promptTokens?: Prisma.SortOrder
-  completionTokens?: Prisma.SortOrder
-  totalTokens?: Prisma.SortOrder
-  latencyMs?: Prisma.SortOrder
+  phase?: Prisma.SortOrderInput | Prisma.SortOrder
+  promptTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  completionTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  totalTokens?: Prisma.SortOrderInput | Prisma.SortOrder
+  latencyMs?: Prisma.SortOrderInput | Prisma.SortOrder
+  usageKnown?: Prisma.SortOrderInput | Prisma.SortOrder
+  costUsd?: Prisma.SortOrderInput | Prisma.SortOrder
+  costSource?: Prisma.SortOrderInput | Prisma.SortOrder
+  logicalCallId?: Prisma.SortOrderInput | Prisma.SortOrder
+  attempt?: Prisma.SortOrderInput | Prisma.SortOrder
   success?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrderInput | Prisma.SortOrder
+  errorCode?: Prisma.SortOrderInput | Prisma.SortOrder
   fallbackFrom?: Prisma.SortOrderInput | Prisma.SortOrder
+  fallbackUsed?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.ModelInvocationCountOrderByAggregateInput
   _avg?: Prisma.ModelInvocationAvgOrderByAggregateInput
@@ -356,144 +466,230 @@ export type ModelInvocationScalarWhereWithAggregatesInput = {
   NOT?: Prisma.ModelInvocationScalarWhereWithAggregatesInput | Prisma.ModelInvocationScalarWhereWithAggregatesInput[]
   id?: Prisma.StringWithAggregatesFilter<"ModelInvocation"> | string
   jobId?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  researchJobId?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
   model?: Prisma.StringWithAggregatesFilter<"ModelInvocation"> | string
   role?: Prisma.StringWithAggregatesFilter<"ModelInvocation"> | string
   task?: Prisma.StringWithAggregatesFilter<"ModelInvocation"> | string
-  promptTokens?: Prisma.IntWithAggregatesFilter<"ModelInvocation"> | number
-  completionTokens?: Prisma.IntWithAggregatesFilter<"ModelInvocation"> | number
-  totalTokens?: Prisma.IntWithAggregatesFilter<"ModelInvocation"> | number
-  latencyMs?: Prisma.IntWithAggregatesFilter<"ModelInvocation"> | number
+  phase?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  promptTokens?: Prisma.IntNullableWithAggregatesFilter<"ModelInvocation"> | number | null
+  completionTokens?: Prisma.IntNullableWithAggregatesFilter<"ModelInvocation"> | number | null
+  totalTokens?: Prisma.IntNullableWithAggregatesFilter<"ModelInvocation"> | number | null
+  latencyMs?: Prisma.IntNullableWithAggregatesFilter<"ModelInvocation"> | number | null
+  usageKnown?: Prisma.BoolNullableWithAggregatesFilter<"ModelInvocation"> | boolean | null
+  costUsd?: Prisma.DecimalNullableWithAggregatesFilter<"ModelInvocation"> | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  logicalCallId?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  attempt?: Prisma.IntNullableWithAggregatesFilter<"ModelInvocation"> | number | null
   success?: Prisma.BoolWithAggregatesFilter<"ModelInvocation"> | boolean
   errorMessage?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  errorCode?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
   fallbackFrom?: Prisma.StringNullableWithAggregatesFilter<"ModelInvocation"> | string | null
+  fallbackUsed?: Prisma.BoolNullableWithAggregatesFilter<"ModelInvocation"> | boolean | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"ModelInvocation"> | Date | string
 }
 
 export type ModelInvocationCreateInput = {
   id?: string
   jobId?: string | null
+  researchJobId?: string | null
   model: string
   role: string
   task: string
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-  latencyMs: number
+  phase?: string | null
+  promptTokens?: number | null
+  completionTokens?: number | null
+  totalTokens?: number | null
+  latencyMs?: number | null
+  usageKnown?: boolean | null
+  costUsd?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: string | null
+  logicalCallId?: string | null
+  attempt?: number | null
   success?: boolean
   errorMessage?: string | null
+  errorCode?: string | null
   fallbackFrom?: string | null
+  fallbackUsed?: boolean | null
   createdAt?: Date | string
 }
 
 export type ModelInvocationUncheckedCreateInput = {
   id?: string
   jobId?: string | null
+  researchJobId?: string | null
   model: string
   role: string
   task: string
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-  latencyMs: number
+  phase?: string | null
+  promptTokens?: number | null
+  completionTokens?: number | null
+  totalTokens?: number | null
+  latencyMs?: number | null
+  usageKnown?: boolean | null
+  costUsd?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: string | null
+  logicalCallId?: string | null
+  attempt?: number | null
   success?: boolean
   errorMessage?: string | null
+  errorCode?: string | null
   fallbackFrom?: string | null
+  fallbackUsed?: boolean | null
   createdAt?: Date | string
 }
 
 export type ModelInvocationUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   jobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  researchJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   task?: Prisma.StringFieldUpdateOperationsInput | string
-  promptTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  completionTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  totalTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  latencyMs?: Prisma.IntFieldUpdateOperationsInput | number
+  phase?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  promptTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  completionTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  totalTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  latencyMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  usageKnown?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  costUsd?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logicalCallId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  attempt?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   success?: Prisma.BoolFieldUpdateOperationsInput | boolean
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   fallbackFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fallbackUsed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type ModelInvocationUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   jobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  researchJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   task?: Prisma.StringFieldUpdateOperationsInput | string
-  promptTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  completionTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  totalTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  latencyMs?: Prisma.IntFieldUpdateOperationsInput | number
+  phase?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  promptTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  completionTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  totalTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  latencyMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  usageKnown?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  costUsd?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logicalCallId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  attempt?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   success?: Prisma.BoolFieldUpdateOperationsInput | boolean
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   fallbackFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fallbackUsed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type ModelInvocationCreateManyInput = {
   id?: string
   jobId?: string | null
+  researchJobId?: string | null
   model: string
   role: string
   task: string
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
-  latencyMs: number
+  phase?: string | null
+  promptTokens?: number | null
+  completionTokens?: number | null
+  totalTokens?: number | null
+  latencyMs?: number | null
+  usageKnown?: boolean | null
+  costUsd?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: string | null
+  logicalCallId?: string | null
+  attempt?: number | null
   success?: boolean
   errorMessage?: string | null
+  errorCode?: string | null
   fallbackFrom?: string | null
+  fallbackUsed?: boolean | null
   createdAt?: Date | string
 }
 
 export type ModelInvocationUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   jobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  researchJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   task?: Prisma.StringFieldUpdateOperationsInput | string
-  promptTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  completionTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  totalTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  latencyMs?: Prisma.IntFieldUpdateOperationsInput | number
+  phase?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  promptTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  completionTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  totalTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  latencyMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  usageKnown?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  costUsd?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logicalCallId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  attempt?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   success?: Prisma.BoolFieldUpdateOperationsInput | boolean
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   fallbackFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fallbackUsed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
 export type ModelInvocationUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   jobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  researchJobId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   model?: Prisma.StringFieldUpdateOperationsInput | string
   role?: Prisma.StringFieldUpdateOperationsInput | string
   task?: Prisma.StringFieldUpdateOperationsInput | string
-  promptTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  completionTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  totalTokens?: Prisma.IntFieldUpdateOperationsInput | number
-  latencyMs?: Prisma.IntFieldUpdateOperationsInput | number
+  phase?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  promptTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  completionTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  totalTokens?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  latencyMs?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
+  usageKnown?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  costUsd?: Prisma.NullableDecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  costSource?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  logicalCallId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  attempt?: Prisma.NullableIntFieldUpdateOperationsInput | number | null
   success?: Prisma.BoolFieldUpdateOperationsInput | boolean
   errorMessage?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  errorCode?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   fallbackFrom?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  fallbackUsed?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type ModelInvocationLogicalCallIdAttemptCompoundUniqueInput = {
+  logicalCallId: string
+  attempt: number
 }
 
 export type ModelInvocationCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   jobId?: Prisma.SortOrder
+  researchJobId?: Prisma.SortOrder
   model?: Prisma.SortOrder
   role?: Prisma.SortOrder
   task?: Prisma.SortOrder
+  phase?: Prisma.SortOrder
   promptTokens?: Prisma.SortOrder
   completionTokens?: Prisma.SortOrder
   totalTokens?: Prisma.SortOrder
   latencyMs?: Prisma.SortOrder
+  usageKnown?: Prisma.SortOrder
+  costUsd?: Prisma.SortOrder
+  costSource?: Prisma.SortOrder
+  logicalCallId?: Prisma.SortOrder
+  attempt?: Prisma.SortOrder
   success?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   fallbackFrom?: Prisma.SortOrder
+  fallbackUsed?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -502,37 +698,57 @@ export type ModelInvocationAvgOrderByAggregateInput = {
   completionTokens?: Prisma.SortOrder
   totalTokens?: Prisma.SortOrder
   latencyMs?: Prisma.SortOrder
+  costUsd?: Prisma.SortOrder
+  attempt?: Prisma.SortOrder
 }
 
 export type ModelInvocationMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   jobId?: Prisma.SortOrder
+  researchJobId?: Prisma.SortOrder
   model?: Prisma.SortOrder
   role?: Prisma.SortOrder
   task?: Prisma.SortOrder
+  phase?: Prisma.SortOrder
   promptTokens?: Prisma.SortOrder
   completionTokens?: Prisma.SortOrder
   totalTokens?: Prisma.SortOrder
   latencyMs?: Prisma.SortOrder
+  usageKnown?: Prisma.SortOrder
+  costUsd?: Prisma.SortOrder
+  costSource?: Prisma.SortOrder
+  logicalCallId?: Prisma.SortOrder
+  attempt?: Prisma.SortOrder
   success?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   fallbackFrom?: Prisma.SortOrder
+  fallbackUsed?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
 export type ModelInvocationMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   jobId?: Prisma.SortOrder
+  researchJobId?: Prisma.SortOrder
   model?: Prisma.SortOrder
   role?: Prisma.SortOrder
   task?: Prisma.SortOrder
+  phase?: Prisma.SortOrder
   promptTokens?: Prisma.SortOrder
   completionTokens?: Prisma.SortOrder
   totalTokens?: Prisma.SortOrder
   latencyMs?: Prisma.SortOrder
+  usageKnown?: Prisma.SortOrder
+  costUsd?: Prisma.SortOrder
+  costSource?: Prisma.SortOrder
+  logicalCallId?: Prisma.SortOrder
+  attempt?: Prisma.SortOrder
   success?: Prisma.SortOrder
   errorMessage?: Prisma.SortOrder
+  errorCode?: Prisma.SortOrder
   fallbackFrom?: Prisma.SortOrder
+  fallbackUsed?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -541,6 +757,20 @@ export type ModelInvocationSumOrderByAggregateInput = {
   completionTokens?: Prisma.SortOrder
   totalTokens?: Prisma.SortOrder
   latencyMs?: Prisma.SortOrder
+  costUsd?: Prisma.SortOrder
+  attempt?: Prisma.SortOrder
+}
+
+export type NullableBoolFieldUpdateOperationsInput = {
+  set?: boolean | null
+}
+
+export type NullableDecimalFieldUpdateOperationsInput = {
+  set?: runtime.Decimal | runtime.DecimalJsLike | number | string | null
+  increment?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  decrement?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  multiply?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  divide?: runtime.Decimal | runtime.DecimalJsLike | number | string
 }
 
 
@@ -548,68 +778,104 @@ export type ModelInvocationSumOrderByAggregateInput = {
 export type ModelInvocationSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   jobId?: boolean
+  researchJobId?: boolean
   model?: boolean
   role?: boolean
   task?: boolean
+  phase?: boolean
   promptTokens?: boolean
   completionTokens?: boolean
   totalTokens?: boolean
   latencyMs?: boolean
+  usageKnown?: boolean
+  costUsd?: boolean
+  costSource?: boolean
+  logicalCallId?: boolean
+  attempt?: boolean
   success?: boolean
   errorMessage?: boolean
+  errorCode?: boolean
   fallbackFrom?: boolean
+  fallbackUsed?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["modelInvocation"]>
 
 export type ModelInvocationSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   jobId?: boolean
+  researchJobId?: boolean
   model?: boolean
   role?: boolean
   task?: boolean
+  phase?: boolean
   promptTokens?: boolean
   completionTokens?: boolean
   totalTokens?: boolean
   latencyMs?: boolean
+  usageKnown?: boolean
+  costUsd?: boolean
+  costSource?: boolean
+  logicalCallId?: boolean
+  attempt?: boolean
   success?: boolean
   errorMessage?: boolean
+  errorCode?: boolean
   fallbackFrom?: boolean
+  fallbackUsed?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["modelInvocation"]>
 
 export type ModelInvocationSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   jobId?: boolean
+  researchJobId?: boolean
   model?: boolean
   role?: boolean
   task?: boolean
+  phase?: boolean
   promptTokens?: boolean
   completionTokens?: boolean
   totalTokens?: boolean
   latencyMs?: boolean
+  usageKnown?: boolean
+  costUsd?: boolean
+  costSource?: boolean
+  logicalCallId?: boolean
+  attempt?: boolean
   success?: boolean
   errorMessage?: boolean
+  errorCode?: boolean
   fallbackFrom?: boolean
+  fallbackUsed?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["modelInvocation"]>
 
 export type ModelInvocationSelectScalar = {
   id?: boolean
   jobId?: boolean
+  researchJobId?: boolean
   model?: boolean
   role?: boolean
   task?: boolean
+  phase?: boolean
   promptTokens?: boolean
   completionTokens?: boolean
   totalTokens?: boolean
   latencyMs?: boolean
+  usageKnown?: boolean
+  costUsd?: boolean
+  costSource?: boolean
+  logicalCallId?: boolean
+  attempt?: boolean
   success?: boolean
   errorMessage?: boolean
+  errorCode?: boolean
   fallbackFrom?: boolean
+  fallbackUsed?: boolean
   createdAt?: boolean
 }
 
-export type ModelInvocationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "jobId" | "model" | "role" | "task" | "promptTokens" | "completionTokens" | "totalTokens" | "latencyMs" | "success" | "errorMessage" | "fallbackFrom" | "createdAt", ExtArgs["result"]["modelInvocation"]>
+export type ModelInvocationOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "jobId" | "researchJobId" | "model" | "role" | "task" | "phase" | "promptTokens" | "completionTokens" | "totalTokens" | "latencyMs" | "usageKnown" | "costUsd" | "costSource" | "logicalCallId" | "attempt" | "success" | "errorMessage" | "errorCode" | "fallbackFrom" | "fallbackUsed" | "createdAt", ExtArgs["result"]["modelInvocation"]>
 
 export type $ModelInvocationPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "ModelInvocation"
@@ -617,16 +883,25 @@ export type $ModelInvocationPayload<ExtArgs extends runtime.Types.Extensions.Int
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     jobId: string | null
+    researchJobId: string | null
     model: string
     role: string
     task: string
-    promptTokens: number
-    completionTokens: number
-    totalTokens: number
-    latencyMs: number
+    phase: string | null
+    promptTokens: number | null
+    completionTokens: number | null
+    totalTokens: number | null
+    latencyMs: number | null
+    usageKnown: boolean | null
+    costUsd: runtime.Decimal | null
+    costSource: string | null
+    logicalCallId: string | null
+    attempt: number | null
     success: boolean
     errorMessage: string | null
+    errorCode: string | null
     fallbackFrom: string | null
+    fallbackUsed: boolean | null
     createdAt: Date
   }, ExtArgs["result"]["modelInvocation"]>
   composites: {}
@@ -1053,16 +1328,25 @@ export interface Prisma__ModelInvocationClient<T, Null = never, ExtArgs extends 
 export interface ModelInvocationFieldRefs {
   readonly id: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly jobId: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly researchJobId: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly model: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly role: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly task: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly phase: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly promptTokens: Prisma.FieldRef<"ModelInvocation", 'Int'>
   readonly completionTokens: Prisma.FieldRef<"ModelInvocation", 'Int'>
   readonly totalTokens: Prisma.FieldRef<"ModelInvocation", 'Int'>
   readonly latencyMs: Prisma.FieldRef<"ModelInvocation", 'Int'>
+  readonly usageKnown: Prisma.FieldRef<"ModelInvocation", 'Boolean'>
+  readonly costUsd: Prisma.FieldRef<"ModelInvocation", 'Decimal'>
+  readonly costSource: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly logicalCallId: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly attempt: Prisma.FieldRef<"ModelInvocation", 'Int'>
   readonly success: Prisma.FieldRef<"ModelInvocation", 'Boolean'>
   readonly errorMessage: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly errorCode: Prisma.FieldRef<"ModelInvocation", 'String'>
   readonly fallbackFrom: Prisma.FieldRef<"ModelInvocation", 'String'>
+  readonly fallbackUsed: Prisma.FieldRef<"ModelInvocation", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"ModelInvocation", 'DateTime'>
 }
     
