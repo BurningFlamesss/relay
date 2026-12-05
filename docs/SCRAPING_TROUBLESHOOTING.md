@@ -17,18 +17,21 @@ npx tsx scripts/diagnose-scraping.ts
 - Health check returns unhealthy
 
 **Solutions:**
+Every command below needs `--env-file .env.local`, because `docker-compose.yml` takes the
+database credentials from that file instead of carrying them.
+
 ```bash
 # Start Crawl4AI service
-docker compose up -d crawl4ai
+docker compose --env-file .env.local up -d crawl4ai
 
 # Check if it's running
-docker compose ps crawl4ai
+docker compose --env-file .env.local ps crawl4ai
 
 # View logs
-docker compose logs crawl4ai --tail 100
+docker compose --env-file .env.local logs crawl4ai --tail 100
 
 # Restart if needed
-docker compose restart crawl4ai
+docker compose --env-file .env.local restart crawl4ai
 ```
 
 ### 2. Crawl4AI Slow/Timeout Issues

@@ -131,8 +131,10 @@ export class CrawlerService {
 
     async crawlUrl(url: string, options: CrawlOptions = {}): Promise<CrawlResult> {
         await validatePublicUrl(url, options.blockedDomains)
-        // This only validates the initial target. Browser subrequests/redirects and
-        // DNS inside Crawl4AI require a restricted service egress policy.
+        // This only validates the initial target. Browser subrequests and redirects
+        // are refused by the contained Compose service's own pinning proxy
+        // (CRAWL4AI_ALLOW_INTERNAL_URLS=false); an external CRAWL4AI_URL inherits
+        // none of that, so this call is the only guard against a private target.
         const payload = this.buildCrawlPayload(url, options)
         const data = await this.fetchWithRetry(payload, "crawl", options.assertActive)
         const item = Array.isArray(data.results) ? data.results[0] : data

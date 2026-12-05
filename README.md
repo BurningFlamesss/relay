@@ -60,7 +60,7 @@ For WEB sources requiring Crawl4AI:
 docker compose --env-file .env.local up -d --build crawl4ai
 ```
 
-CRAWL4AI_URL must point at that service. Direct API/RSS adapters do not prove all WEB sources work without it. Crawl4AI needs suitable memory/browser dependencies and network egress restrictions. Do not expose it publicly or grant it access to private infrastructure. Health reports missing providers explicitly; an HTTP listener alone is not readiness.
+CRAWL4AI_URL must point at that service. Direct API/RSS adapters do not prove all WEB sources work without it. The Compose service now starts contained: published on `127.0.0.1` only (`CRAWL4AI_BIND_IP`), on its own `crawler-network` rather than alongside PostgreSQL/Redis, with all capabilities dropped, a confined seccomp profile, `no-new-privileges`, a read-only rootfs with tmpfs scratch mounts, a process ceiling, and the image's own egress guard (`CRAWL4AI_ALLOW_INTERNAL_URLS=false`) that stops browser redirects and subresources from reaching private addresses. That is the posture of the locally deployed container, measured live: a real public page renders through it, while a link-local metadata address, container-loopback Redis and a private-network PostgreSQL each return an HTTP 400 SSRF rejection. `npm run verify:crawl` re-checks that posture in a throwaway Compose project without touching a running crawler, and `npm run docker:crawl:rollback` restores the previous privileges if a page stops rendering. Enabling the Chromium renderer sandbox (`CRAWL4AI_CHROMIUM_SANDBOX=true`) requires the rollback override unless the host allows unprivileged user namespaces. Health reports missing providers explicitly; an HTTP listener alone is not readiness.
 
 Email verification is required by Better Auth. Configure the existing mail sender credentials (`USER`, `APP_PASSWORD`) before expecting verification or reset email delivery. Do not turn off verification merely to make a local login appear successful. Controlled tests can provision verified test identities directly in their isolated database; that is not live email verification.
 
@@ -85,7 +85,7 @@ npm run build
 npm run check
 ```
 
-`npm test` is for controlled unit/contract tests; the PostgreSQL coupon suite is skipped unless explicitly configured. Document integration tests require `RELAY_TEST_DATABASE_URL` (local database name beginning `relay_test`) and `RELAY_TEST_REDIS_URL` (local Redis DB 15). Run `npm run test:integration`; seven core cases run, with three authenticated HTTP/SSE cases enabled by the additional synthetic-identity/app variables documented in the audit. Do not run another research consumer on that test Redis DB.
+`npm test` is for controlled unit/contract tests; the PostgreSQL coupon suite is skipped unless explicitly configured. Document integration tests require `RELAY_TEST_DATABASE_URL` (local database name beginning `relay_test`) and `RELAY_TEST_REDIS_URL` (local Redis DB 15). `npm run test:integration` runs seven core lifecycle cases; all ten run — including the three authenticated HTTP/SSE ones — when `RELAY_TEST_APP_URL` points at an isolated app bound to that same disposable database/Redis and `RELAY_TEST_USER_ID`/`RELAY_TEST_PASSWORD` supply the provisioned synthetic identity (`npm run verify:research:provision`). That app must run **without** its own research worker: the suite drives the queue and pauses its worker to prove a queued job stays QUEUED, so any second consumer on DB 15 makes lifecycle tests fail by stealing their jobs.
 
 TypeScript and the production build pass. Full lint/format checks still fail; see the audit for counts and files. No passing unit/build result should be described as a working end-to-end opportunity product.
 
@@ -95,7 +95,9 @@ The diagnostic commands `npm run diagnose` and `npm run verify:research` can con
 
 Compose defines web and worker separately; Prisma generation precedes the web build. Run migrations explicitly before starting application containers. Redis uses `noeviction` because queue state must not be evicted as cache data. Production operations, publishing and deployment are outside this recovery task.
 
-Stop local web/worker processes with Ctrl+C. To stop only your own Compose project's services, run `docker compose -p <your-project> down` with the same file/override arguments used to start it. Do not add `-v`: retained volumes may contain valuable data.
+Stop local web/worker processes with Ctrl+C. To stop only your own Compose project's services, run `docker compose --env-file .env.local -p <your-project> -f docker-compose.yml down` with the same file/override arguments used to start it. Do not add `-v`: retained volumes may contain valuable data.
+
+Every Compose command in this repository needs `--env-file .env.local`: `docker-compose.yml` carries no database password of its own and builds the container credentials from `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB`. Without that flag Compose stops with `required variable POSTGRES_PASSWORD is missing a value` rather than starting a database with no password.
 
 ## Evidence and limitations
 

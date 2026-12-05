@@ -1,0 +1,56 @@
+# Isolated canary stack for scripts/verify-crawl-containment.ts.
+#
+# Never start this under the `relay` project name: it would recreate the running
+# crawler. The script uses project `relay-crawl-canary` and `--no-deps`, so
+# PostgreSQL, Redis, the web app and the workers are not part of this run.
+#
+#   docker compose -p relay-crawl-canary --env-file .env.local \
+#     -f docker-compose.yml -f docker-compose.crawl4ai-canary.yml \
+#     up -d --no-deps --no-build crawl4ai origin
+#
+# Nothing here reaches the internet and no model credential is used: the URL the
+# crawler is asked to fetch is served by `origin`, one hop away on the canary
+# network.
+
+services:
+  crawl4ai:
+    # Separate host port so the canary cannot collide with a live 11235.
+    ports: !override
+      - "${CRAWL4AI_CANARY_BIND_IP:-127.0.0.1}:${CRAWL4AI_CANARY_PORT:-11299}:11235"
+    # The public resolver pin in docker-compose.yml exists so containers can
+    # resolve public hostnames. A canary with no internet needs Docker's embedded
+    # DNS instead, otherwise `origin` would not resolve and the SSRF check would
+    # pass for the wrong reason.
+    dns: !override []
+    networks: !override
+      - crawler-network
+    environment:
+      # Each phase of the canary re-declares these so the script can vary them
+      # without editing docker-compose.yml.
+      CRAWL4AI_API_TOKEN: ${CRAWL4AI_API_TOKEN}
+      CRAWL4AI_ALLOW_INTERNAL_URLS: ${CRAWL4AI_ALLOW_INTERNAL_URLS:-false}
+      CRAWL4AI_CHROMIUM_SANDBOX: ${CRAWL4AI_CHROMIUM_SANDBOX:-false}
+      CRAWL4AI_HOOKS_ENABLED: ${CRAWL4AI_HOOKS_ENABLED:-false}
+
+  origin:
+    image: node:22-bookworm-slim
+    restart: "no"
+    command:
+      - node
+      - "-e"
+      - |
+        const http = require("node:http")
+        const body = "<!doctype html><html><head><title>canary</title></head><body><h1>CANARY-ORIGIN-MARKER</h1><p>rendered by chromium</p></body></html>"
+        http.createServer((request, response) => {
+          console.log("GET " + request.url + " from " + request.socket.remoteAddress)
+          response.writeHead(200, { "content-type": "text/html" })
+          response.end(body)
+        }).listen(8080, "0.0.0.0", () => console.log("canary origin listening on 8080"))
+    networks:
+      - crawler-network
+
+networks:
+  crawler-network:
+    driver: bridge
+  relay-network:
+    driver: bridge

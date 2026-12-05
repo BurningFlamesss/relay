@@ -1,0 +1,51 @@
+# Rollback override for the Crawl4AI containment in docker-compose.yml.
+#
+# Use it only when a page fails to render under the contained posture, and only
+# until the cause is identified: it restores the pre-containment privileges
+# (CAP_SYS_ADMIN, unconfined seccomp, host /dev/shm, writable rootfs, a listener
+# on every interface, and direct reachability of PostgreSQL and Redis).
+#
+#   docker compose --env-file .env.local -f docker-compose.yml \
+#     -f docker-compose.crawl4ai-compat.yml up -d crawl4ai
+#
+# Compose merges `ports` by target and replaces most other sequences, so each
+# list containment changed is restated here in full and the ones that merge need
+# `!override` / `!reset`. Both tags need Docker Compose v2.24 or newer.
+#
+# If the failure is Chromium refusing to start rather than a page error, prefer
+# setting CRAWL4AI_CHROMIUM_SANDBOX=false (already the default) and removing only
+# `read_only: true` before reaching for seccomp:unconfined.
+
+services:
+  crawl4ai:
+    # `ports` merges by target instead of replacing, so without !override this
+    # would leave the loopback binding in place next to the open one.
+    ports: !override
+      - "11235:11235"
+    volumes:
+      - /dev/shm:/dev/shm
+    tmpfs: !reset []
+    read_only: false
+    cap_add:
+      - SYS_ADMIN
+    cap_drop: !reset []
+    security_opt: !override
+      - seccomp:unconfined
+      - no-new-privileges:false
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2"
+          pids: 0
+        reservations:
+          memory: 2G
+          cpus: "1"
+    networks: !override
+      - relay-network
+
+networks:
+  relay-network:
+    driver: bridge
+  crawler-network:
+    driver: bridge

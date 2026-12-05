@@ -6,14 +6,18 @@ services:
     ports:
       - "5432:5432"
     environment:
-      - POSTGRES_USER=relay
-      - POSTGRES_PASSWORD=relay_dev_password
-      - POSTGRES_DB=relay
+      # Credentials come from the env file, never from this tracked file. Run every
+      # compose command with `--env-file .env.local`, as the npm docker:* scripts do.
+      - POSTGRES_USER=${POSTGRES_USER:-relay}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}
+      - POSTGRES_DB=${POSTGRES_DB:-relay}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./prisma/migrations:/docker-entrypoint-initdb.d/migrations:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      # $$ keeps this a container-side expansion so the credential never appears
+      # in the host-resolved compose configuration.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -51,7 +55,7 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://relay:relay_dev_password@postgres:5432/relay?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}@postgres:5432/${POSTGRES_DB:-relay}?schema=public
       - BETTER_AUTH_URL=http://localhost:3000
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - REDIS_CONNECTION_STRING=redis://redis:6379
@@ -103,6 +107,12 @@ services:
       - CRAWL4AI_ALLOW_INTERNAL_URLS=${CRAWL4AI_ALLOW_INTERNAL_URLS:-false}
       - CRAWL4AI_CHROMIUM_SANDBOX=${CRAWL4AI_CHROMIUM_SANDBOX:-false}
       - CRAWL4AI_HOOKS_ENABLED=${CRAWL4AI_HOOKS_ENABLED:-false}
+      # Two components write inside $HOME at boot and abort the process when that
+      # fails, so under `read_only: true` they are pointed at the /tmp tmpfs
+      # instead: the library's SQLite/cache tree, and gunicorn's control socket
+      # (it falls back to $HOME/.gunicorn when XDG_RUNTIME_DIR is unset).
+      - CRAWL4_AI_BASE_DIRECTORY=/tmp/crawl4ai
+      - XDG_RUNTIME_DIR=/tmp/gunicorn
     # A writable host /dev/shm is a shared-memory bridge to the whole machine.
     # Docker still gives the container its own tmpfs there, sized by shm_size.
     shm_size: 2g
@@ -120,6 +130,7 @@ services:
         limits:
           memory: 4G
           cpus: "2"
+          pids: ${CRAWL4AI_PIDS_LIMIT:-512}
         reservations:
           memory: 2G
           cpus: "1"
@@ -132,7 +143,6 @@ services:
     security_opt:
       - no-new-privileges:true
     read_only: true
-    pids_limit: ${CRAWL4AI_PIDS_LIMIT:-512}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:11235/health"]
       interval: 30s
@@ -151,7 +161,7 @@ services:
       dockerfile: Dockerfile.worker
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://relay:relay_dev_password@postgres:5432/relay?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}@postgres:5432/${POSTGRES_DB:-relay}?schema=public
       - BETTER_AUTH_URL=http://localhost:3000
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - REDIS_CONNECTION_STRING=redis://redis:6379

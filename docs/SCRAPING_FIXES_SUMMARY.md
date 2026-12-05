@@ -182,9 +182,9 @@ npm run dev         # Start web app
 - Check signal count in database
 
 ### 4. Verify Fallbacks
-- Stop Crawl4AI: `docker compose stop crawl4ai`
+- Stop Crawl4AI: `docker compose --env-file .env.local stop crawl4ai`
 - Run research job - should still work via RSS/API
-- Restart Crawl4AI: `docker compose start crawl4ai`
+- Restart Crawl4AI: `docker compose --env-file .env.local start crawl4ai`
 
 ## Performance Impact
 
@@ -227,7 +227,7 @@ npm run dev         # Start web app
 npm run workers
 
 # Crawl4AI logs
-docker compose logs crawl4ai --tail 100 -f
+docker compose --env-file .env.local logs crawl4ai --tail 100 -f
 
 # Redis queue
 redis-cli LLEN "bull:analysis-scraper:wait"

@@ -1,3 +1,5 @@
+# Superseded snapshot of the pre-containment docker-compose.yml, kept only for reference.
+# It is not loaded by Compose (that would be docker-compose.override.yml). No credentials in it.
 version: "3.8"
 
 services:
@@ -6,14 +8,14 @@ services:
     ports:
       - "5432:5432"
     environment:
-      - POSTGRES_USER=relay
-      - POSTGRES_PASSWORD=relay_dev_password
-      - POSTGRES_DB=relay
+      - POSTGRES_USER=${POSTGRES_USER:-relay}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}
+      - POSTGRES_DB=${POSTGRES_DB:-relay}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./prisma/migrations:/docker-entrypoint-initdb.d/migrations:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U relay -d relay"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -51,7 +53,7 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=development
-      - DATABASE_URL=postgresql://relay:relay_dev_password@postgres:5432/relay?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}@postgres:5432/${POSTGRES_DB:-relay}?schema=public
       - BETTER_AUTH_URL=http://localhost:3000
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - REDIS_CONNECTION_STRING=redis://redis:6379
@@ -89,7 +91,7 @@ services:
       dockerfile: Dockerfile.worker
     environment:
       - NODE_ENV=development
-      - DATABASE_URL=postgresql://relay:relay_dev_password@postgres:5432/relay?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.local}@postgres:5432/${POSTGRES_DB:-relay}?schema=public
       - BETTER_AUTH_URL=http://localhost:3000
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - REDIS_CONNECTION_STRING=redis://redis:6379

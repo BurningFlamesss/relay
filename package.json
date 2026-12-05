@@ -28,12 +28,14 @@
     "db:seed": "dotenv -e .env.local -- prisma db seed",
     "docker:up": "docker compose --env-file .env.local up",
     "docker:dev": "docker compose -f docker-compose.yml --env-file .env.local up -d postgres redis crawl4ai",
-    "docker:down": "docker compose -f docker-compose.yml down",
+    "docker:down": "docker compose --env-file .env.local -f docker-compose.yml down",
     "docker:infra": "docker compose --env-file .env.local up -d --wait postgres redis",
     "dev:local": "npm run docker:infra && npm run db:generate && npm run db:deploy && npm run dev:all",
     "diagnose": "npx tsx scripts/diagnose-scraping.ts",
     "verify:research": "npx tsx scripts/verify-research.ts",
-    "verify:research:provision": "npx tsx scripts/provision-research-verify.ts"
+    "verify:research:provision": "npx tsx scripts/provision-research-verify.ts",
+    "verify:crawl": "npx tsx scripts/verify-crawl-containment.ts",
+    "docker:crawl:rollback": "docker compose --env-file .env.local -f docker-compose.yml -f docker-compose.crawl4ai-compat.yml up -d crawl4ai"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

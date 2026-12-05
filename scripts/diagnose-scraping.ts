@@ -140,8 +140,8 @@ async function main() {
     // Summary and Recommendations
     console.log("📝 Recommendations:")
     console.log("-".repeat(60))
-    console.log("1. Ensure Crawl4AI is running: docker compose up -d crawl4ai")
-    console.log("2. Check Crawl4AI logs: docker compose logs crawl4ai")
+    console.log("1. Ensure Crawl4AI is running: docker compose --env-file .env.local up -d crawl4ai")
+    console.log("2. Check Crawl4AI logs: docker compose --env-file .env.local logs crawl4ai")
     console.log("3. Verify environment: CRAWL4AI_URL in .env.local")
     console.log("4. If Crawl4AI unavailable, fallback mechanisms will activate")
     console.log("5. Monitor worker logs: npm run workers")
